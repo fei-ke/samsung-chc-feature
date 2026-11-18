@@ -1,0 +1,38 @@
+name: Package Magisk module
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NDK_VERSION: '29.0.14206865'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Android build tools
+        run: |
+          sdkmanager "ndk;$NDK_VERSION"
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target aarch64-linux-android
+
+      - name: Build module ZIP
+        run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION" ./build.sh
+
+      - name: Upload module ZIP
+        uses: actions/upload-artifact@v7
+        with:
+          name: samsung-chc-feature
+          path: dist/samsung-chc-feature-*.zip
+          if-no-files-found: error
+          archive: false
