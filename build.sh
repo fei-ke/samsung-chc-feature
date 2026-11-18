@@ -13,18 +13,47 @@ if ! printf '%s\n' "$module_id" | LC_ALL=C grep -Exq '[a-zA-Z][a-zA-Z0-9._-]+' |
   echo 'module.prop 的 ID 或版本无效。' >&2
   exit 1
 fi
-for tool in zip unzip; do
+for tool in cargo zip unzip; do
   command -v "$tool" >/dev/null 2>&1 || {
     echo "需要安装 $tool 才能打包。" >&2
     exit 1
   }
 done
 
+case "$(uname -s)" in
+  Darwin) host=darwin-x86_64 ;;
+  Linux) host=linux-x86_64 ;;
+  *) echo '需要 macOS 或 Linux 上的 Android NDK。' >&2; exit 1 ;;
+esac
+ndk=${ANDROID_NDK_HOME:-}
+if [ -z "$ndk" ]; then
+  sdk=${ANDROID_SDK_ROOT:-${ANDROID_HOME:-"$HOME/Library/Android/sdk"}}
+  for candidate in "$sdk"/ndk/*; do
+    if [ -x "$candidate/toolchains/llvm/prebuilt/$host/bin/aarch64-linux-android21-clang" ]; then
+      ndk=$candidate
+    fi
+  done
+fi
+linker="$ndk/toolchains/llvm/prebuilt/$host/bin/aarch64-linux-android21-clang"
+if [ ! -x "$linker" ]; then
+  echo '找不到 ARM64 Android NDK 编译器，请设置 ANDROID_NDK_HOME。' >&2
+  exit 1
+fi
+
+target_dir="$PROJECT_DIR/zygisk-module/target"
+CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$linker" CARGO_TARGET_DIR="$target_dir" \
+  cargo build --locked --release --target aarch64-linux-android \
+  --manifest-path zygisk-module/Cargo.toml
+
 mkdir -p dist
 output="dist/$module_id-$version.zip"
 staging=$(mktemp -d "$PROJECT_DIR/dist/.build.XXXXXX")
 archive="$staging/module.zip"
 cleanup() {
+  if [ -d "$staging/zygisk" ]; then
+    rm -f "$staging/zygisk/arm64-v8a.so"
+    rmdir "$staging/zygisk"
+  fi
   if [ -f "$archive" ]; then
     unlink "$archive"
   fi
@@ -33,11 +62,12 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
-zip -q -r -X -y "$archive" . -x \
-  '.git' '.git/*' '.gitignore' 'AGENTS.md' 'README.md' 'build.sh' \
-  'dist/' 'dist/*' 'diagnostics/' 'diagnostics/*' \
+zip -q -r -X -y "$archive" module.prop config.yml system -x \
   '.DS_Store' '*/.DS_Store' '._*' '*/._*' '__MACOSX/*' \
   '*/oat/' '*/oat/*' '*.odex' '*.vdex'
+mkdir "$staging/zygisk"
+cp "$target_dir/aarch64-linux-android/release/libsamsung_csc.so" "$staging/zygisk/arm64-v8a.so"
+(cd "$staging" && zip -q -X "$archive" zygisk/arm64-v8a.so)
 unzip -tq "$archive"
 mv -f "$archive" "$output"
 printf '已生成：%s/%s\n' "$PROJECT_DIR" "$output"

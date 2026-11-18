@@ -1,0 +1,24 @@
+[package]
+name = "samsung_csc"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "samsung_csc"
+crate-type = ["cdylib"]
+
+[dependencies]
+zygisk-api = { git = "https://github.com/rmnscnce/zygisk-api-rs" }
+jni = "0.21"
+log = "0.4"
+android_logger = "0.14"
+serde = { version = "1.0.228", features = ["derive"] }
+serde_yaml = "0.9.34"
+libc = "0.2"
+roxmltree = "0.20"
+
+[profile.release]
+opt-level = "z" # optimize for binary size
+lto = true
+strip = true
+panic = "abort" # removes panic unwinding code

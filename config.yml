@@ -1,0 +1,38 @@
+# Omit process to select all ordinary app processes of the package.
+# Example:
+# spoof:
+#   com.example.app:
+#     process: [com.example.app]
+#     csc: true
+#     properties:
+#       example.property: "example value"
+#     build:
+#       BRAND: "example"
+spoof:
+  com.sec.android.daemonapp:
+    csc: true
+    properties:
+      ro.csc.country_code: China
+      ro.csc.countryiso_code: CN
+      ro.csc.sales_code: CHC
+  com.sec.android.app.camera:
+    csc: true
+    properties:
+      ro.csc.country_code: China
+      ro.csc.countryiso_code: CN
+      ro.csc.sales_code: CHC
+  com.samsung.android.calendar:
+    csc: true
+    properties:
+      ro.csc.country_code: China
+      ro.csc.countryiso_code: CN
+      ro.csc.sales_code: CHC
+
+  com.sec.android.gallery3d:
+    properties:
+      ro.csc.country_code: China
+      ro.csc.countryiso_code: CN
+      ro.csc.sales_code: CHC
+
+  com.samsung.android.service.airviewdictionary:
+    csc: true
