@@ -21,10 +21,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Android build tools
-        run: |
-          sdkmanager "ndk;$NDK_VERSION"
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target aarch64-linux-android
+      - name: Set up Rust for Android
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target aarch64-linux-android
 
       - name: Build module ZIP
         run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION" ./build.sh
