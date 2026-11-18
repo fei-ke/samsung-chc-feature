@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     fs::File,
     io::Read,
     os::fd::{AsRawFd, FromRawFd, RawFd},
@@ -8,17 +8,14 @@ use std::{
 use serde::Deserialize;
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Config {
     pub spoof: HashMap<String, AppConfig>,
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct AppConfig {
     pub process: Option<Vec<String>>,
-    #[serde(default)]
-    pub csc: bool,
+    pub csc_features: Option<BTreeMap<String, String>>,
     #[serde(default)]
     pub properties: HashMap<String, String>,
     #[serde(default)]
@@ -79,7 +76,7 @@ impl Config {
             return None;
         }
         if app.properties.contains_key(CSC_PATH)
-            || (app.csc
+            || (app.csc_features.is_some()
                 && ["mdc.unified", "mdc.omc.update_version"]
                     .iter()
                     .any(|key| app.properties.contains_key(*key)))
@@ -88,5 +85,44 @@ impl Config {
             return None;
         }
         Some(app)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Config;
+
+    #[test]
+    fn legacy_csc_is_ignored_without_affecting_known_fields() {
+        let yaml = r#"
+extra_metadata: example
+spoof:
+  com.example.legacy:
+    csc: true
+    properties:
+      example.property: legacy
+  com.example.generated:
+    csc: false
+    csc_features:
+      CscFeature_Calendar_EnableLocalHolidayDisplay: CHINA
+    properties:
+      example.property: generated
+"#;
+        let legacy = serde_yaml::from_str::<Config>(yaml)
+            .unwrap()
+            .select("com.example.legacy", "com.example.legacy")
+            .unwrap();
+        assert!(legacy.csc_features.is_none());
+        assert_eq!(legacy.properties["example.property"], "legacy");
+
+        let generated = serde_yaml::from_str::<Config>(yaml)
+            .unwrap()
+            .select("com.example.generated", "com.example.generated")
+            .unwrap();
+        assert_eq!(generated.properties["example.property"], "generated");
+        assert_eq!(
+            generated.csc_features.unwrap()["CscFeature_Calendar_EnableLocalHolidayDisplay"],
+            "CHINA"
+        );
     }
 }

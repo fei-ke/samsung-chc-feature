@@ -3,26 +3,28 @@
 # spoof:
 #   com.example.app:
 #     process: [com.example.app]
-#     csc: true
+#     csc_features:
+#       CscFeature_Calendar_EnableLocalHolidayDisplay: "CHINA"
 #     properties:
 #       example.property: "example value"
 #     build:
 #       BRAND: "example"
 spoof:
   com.sec.android.daemonapp:
-    csc: true
     properties:
       ro.csc.country_code: China
       ro.csc.countryiso_code: CN
       ro.csc.sales_code: CHC
+
   com.sec.android.app.camera:
-    csc: true
     properties:
       ro.csc.country_code: China
       ro.csc.countryiso_code: CN
       ro.csc.sales_code: CHC
+
   com.samsung.android.calendar:
-    csc: true
+    csc_features:
+      CscFeature_Calendar_EnableLocalHolidayDisplay: "CHINA"
     properties:
       ro.csc.country_code: China
       ro.csc.countryiso_code: CN
@@ -35,4 +37,5 @@ spoof:
       ro.csc.sales_code: CHC
 
   com.samsung.android.service.airviewdictionary:
-    csc: true
+    csc_features:
+      CscFeature_SPen_ConfigDefTranslatorSolution: "Google"

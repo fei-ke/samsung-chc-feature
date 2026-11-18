@@ -1,5 +1,8 @@
 mod config;
 mod csc;
+mod csc_companion;
+mod csc_decoder;
+mod generated_csc;
 mod hook;
 
 use std::path::{Component, Path};
@@ -9,7 +12,7 @@ use jni::{objects::JString, sys::jboolean, JNIEnv};
 use zygisk_api::{
     api::{v4::ZygiskOption, ZygiskApi, V4},
     raw::ZygiskRaw,
-    register_module, ZygiskModule,
+    register_companion, register_module, ZygiskModule,
 };
 
 #[derive(Default)]
@@ -64,8 +67,7 @@ impl ZygiskModule for SamsungCscModule {
         mut env: JNIEnv<'a>,
         args: &'a <V4 as ZygiskRaw<'_>>::AppSpecializeArgs,
     ) {
-        hook::enable_csc_checks();
-        if hook::has_csc_override() {
+        if hook::activate_csc() {
             let process = read_jstring(&mut env, args.nice_name);
             let calendar = process.as_deref().and_then(|name| name.split(':').next())
                 == Some("com.samsung.android.calendar");
@@ -130,10 +132,22 @@ fn configure(
         return false;
     };
 
-    log::info!("Matched {package} ({process}), CSC enabled: {}", app.csc);
-    let csc_dir = app.csc.then(|| data_dir.join("files/csc-override"));
-    let needs_hook = csc_dir.is_some() || !app.properties.is_empty();
-    let hooked = needs_hook && hook::install(api, env, app.properties, csc_dir);
+    log::info!(
+        "Matched {package} ({process}), CSC enabled: {}",
+        app.csc_features.is_some()
+    );
+    let csc_override = match app.csc_features {
+        Some(features) => match generated_csc::prepare(api, data_dir, features) {
+            Ok(override_file) => Some(override_file),
+            Err(reason) => {
+                log::warn!("Using factory CSC for {package} ({process}): {reason}");
+                None
+            }
+        },
+        None => None,
+    };
+    let needs_hook = csc_override.is_some() || !app.properties.is_empty();
+    let hooked = needs_hook && hook::install(api, env, app.properties, csc_override);
     hook::hook_build(env, app.build);
     if hooked {
         log::info!("Installed SystemProperties hook for {package} ({process})");
@@ -146,3 +160,5 @@ fn configure(
 }
 
 register_module!(SamsungCscModule);
+
+register_companion!(csc_companion::serve);

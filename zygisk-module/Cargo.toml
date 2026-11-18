@@ -16,6 +16,7 @@ serde = { version = "1.0.228", features = ["derive"] }
 serde_yaml = "0.9.34"
 libc = "0.2"
 roxmltree = "0.20"
+flate2 = "1.1"
 
 [profile.release]
 opt-level = "z" # optimize for binary size
