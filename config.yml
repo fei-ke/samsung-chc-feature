@@ -1,40 +1,54 @@
-# Omit process to select all ordinary app processes of the package.
-# Example:
+# 样例:
 # spoof:
 #   com.example.app:
-#     process: [com.example.app]
+#     process: [com.example.app] # 不写 process 将匹配该包的所有进程
 #     csc_features:
 #       CscFeature_Calendar_EnableLocalHolidayDisplay: "CHINA"
 #     properties:
 #       example.property: "example value"
 #     build:
 #       BRAND: "example"
+
+# properties、build、csc_features 的值都是字符串。数字、布尔值和 null 作为文本时要加引号，空字符串写 ""。
+# 复用与合并示例（独立配置，可复制到空文件中使用）
+# chc_properties: &chc
+#   ro.csc.country_code: China
+#   ro.csc.countryiso_code: CN
+#
+# chc_app: &chc_app
+#   properties: *chc
+#
+# spoof:
+#   com.sec.android.app.camera: *chc_app
+#   com.samsung.android.calendar:
+#     <<: *chc_app
+#     csc_features:
+#       CscFeature_Calendar_EnableLocalHolidayDisplay: "CHINA"
+#     properties:
+#       <<: *chc
+#       ro.csc.sales_code: CHC
+# 合并只作用于当前层，本层显式填写的键优先。多个来源写成 <<: [*a, *b]，同名键优先取 *a。
+
+# 支持引用块
+chc_properties: &chc
+  ro.csc.country_code: China
+  ro.csc.countryiso_code: CN
+  ro.csc.sales_code: CHC
+
 spoof:
   com.sec.android.daemonapp:
-    properties:
-      ro.csc.country_code: China
-      ro.csc.countryiso_code: CN
-      ro.csc.sales_code: CHC
+    properties: *chc
 
   com.sec.android.app.camera:
-    properties:
-      ro.csc.country_code: China
-      ro.csc.countryiso_code: CN
-      ro.csc.sales_code: CHC
+    properties: *chc
 
   com.samsung.android.calendar:
+    properties: *chc
     csc_features:
       CscFeature_Calendar_EnableLocalHolidayDisplay: "CHINA"
-    properties:
-      ro.csc.country_code: China
-      ro.csc.countryiso_code: CN
-      ro.csc.sales_code: CHC
 
   com.sec.android.gallery3d:
-    properties:
-      ro.csc.country_code: China
-      ro.csc.countryiso_code: CN
-      ro.csc.sales_code: CHC
+    properties: *chc
 
   com.samsung.android.service.airviewdictionary:
     csc_features:

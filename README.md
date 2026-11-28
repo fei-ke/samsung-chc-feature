@@ -39,8 +39,35 @@ spoof:
 `spoof` 下的键是包名。省略 `process` 时匹配该包的所有普通应用进程；也可逐个列出完整进程名。显式空列表跳过该包。配置更新后，使用强制停止和重新启动来创建新进程。
 
 - 配置 `csc_features` 后，模块基于当前原厂表生成完整的 CSC 文件，三星原生 `SemCscFeature` 加载并解析整张表。
-- `properties` 和 `build` 均为可选映射，可独立使用。前者覆盖经过 `SystemProperties.native_get(String, String)` 的精确键，后者设置 `android.os.Build` 的指定静态字符串字段。建议给值加引号。
+- `properties` 和 `build` 均为可选映射，可独立使用。前者覆盖经过 `SystemProperties.native_get(String, String)` 的精确键，后者设置 `android.os.Build` 的指定静态字符串字段。
+- `properties`、`build`、`csc_features` 的键和值都必须是 YAML 字符串。`CHC` 这样的普通文本可以直接写。表示布尔值、数字或空值的文本要加引号，例如 `"true"`、`"123"`、`"0x10"`、`"null"` 或 `"~"`。空字符串写成 `""`，空映射写成 `{}`。升级旧配置时也要检查这些字段，类型错误会导致整份配置加载失败。
 - `mdc.system.path` 由模块在成功生成 CSC 表后覆盖。启用 CSC 时，同一条配置也须保留 `mdc.unified` 和 `mdc.omc.update_version` 的原值。`ro.csc.country_code` 和 `ro.csc.countryiso_code` 可与 CSC 覆盖同时配置。
+
+### 复用应用配置
+
+用 `&名称` 定义公共配置，用 `*名称` 引用整块内容。需要增补或覆盖个别键时，在应用配置或它的 `properties`、`build`、`csc_features` 中写 `<<: *名称`。
+
+```yaml
+chc_properties: &chc
+  ro.csc.country_code: China
+  ro.csc.countryiso_code: CN
+chc_app: &chc_app
+  properties: *chc
+
+spoof:
+  com.sec.android.app.camera: *chc_app
+  com.samsung.android.calendar:
+    <<: *chc_app
+    csc_features:
+      CscFeature_Calendar_EnableLocalHolidayDisplay: "CHINA"
+    properties:
+      <<: *chc
+      ro.csc.sales_code: CHC
+```
+
+合并只作用于当前层，本层显式填写的键优先。例子中日历定义了自己的 `properties`，因此在这一层再次引用 `*chc` 来保留两个国家属性。多个来源可以写成 `<<: [*a, *b]`，同名键优先取靠前的来源。
+
+合并来源须为映射。如果公共块 `b` 自身通过 `<<: *a` 继承，再写 `<<: *b` 时，当前版本的 `serde_yaml` 可能漏掉 `a` 中的键。请把 `a`、`b` 定义成独立映射，在使用处写 `<<: [*b, *a]`。
 
 ### 自动生成 CSC 表
 
