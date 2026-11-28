@@ -78,7 +78,7 @@ spoof:
       CscFeature_Calendar_EnableLocalHolidayDisplay: "CHINA"
 ```
 
-冷启动时，Zygisk companion 读取当前原厂路径下的 `cscfeature.xml`。模块支持 UTF-8 明文表和三星 One UI 的旋转、异或加 gzip 编码，可替换现有键或添加键。进程完成 specialize 后以应用自身权限把完整表原子写入 `files/csc-generated/cscfeature.xml`，再用三星原生加载器刷新。每次启动都重新根据原厂表和配置生成；空映射、读取、解码、合并或写入失败时，本次启动使用原厂表。
+冷启动时，目标应用进程完成 specialize 后，以自身权限读取原厂 `mdc.system.path` 目录下的 `cscfeature.xml`。模块支持 UTF-8 明文表和三星 One UI 的旋转、异或加 gzip 编码，可替换现有键或添加键。应用进程把完整表原子写入 `files/csc-generated/cscfeature.xml`，再用三星原生加载器刷新。每次启动都重新根据原厂表和配置生成；空映射、读取、解码、合并或写入失败时，本次启动使用原厂表。
 
 同进程内通过此 Hook 查询 `mdc.system.path` 的其他代码也会看到生成目录。运行中的进程仍由三星按 `mdc.omc.update_version` 判断是否重载，修改配置后应冷启动目标进程。
 

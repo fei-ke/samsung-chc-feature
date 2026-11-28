@@ -1,34 +1,35 @@
 use std::{
     collections::BTreeMap,
     fs::{self, OpenOptions},
-    io::Write,
+    io::{Read, Write},
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
 };
 
-use zygisk_api::api::{ZygiskApi, V4};
-
-use crate::{csc, csc_companion, csc_decoder};
+use crate::{csc, csc_decoder};
 
 pub struct CscOverride {
     directory: PathBuf,
-    xml: String,
+    features: BTreeMap<String, String>,
 }
 
 impl CscOverride {
     pub fn publish(self) -> Result<PathBuf, String> {
-        write_file(&self.directory, &self.xml)?;
+        let factory = read_factory()?;
+        let xml = csc_decoder::decode(factory)
+            .map_err(|err| format!("could not decode factory CSC: {err}"))?;
+        let xml = merge_features(&xml, self.features)?;
+        write_file(&self.directory, &xml)?;
         log::info!(
             "Generated CSC file {} ({} bytes)",
             self.directory.join("cscfeature.xml").display(),
-            self.xml.len()
+            xml.len()
         );
         Ok(self.directory)
     }
 }
 
 pub fn prepare(
-    api: &mut ZygiskApi<'_, V4>,
     data_dir: &Path,
     features: BTreeMap<String, String>,
 ) -> Result<CscOverride, String> {
@@ -38,14 +39,37 @@ pub fn prepare(
     if features.is_empty() {
         return Err("csc_features is empty".into());
     }
-    let factory = csc_companion::read(api)?;
-    let xml = csc_decoder::decode(factory)
-        .map_err(|err| format!("could not decode factory CSC: {err}"))?;
-    let xml = merge_features(&xml, features)?;
     Ok(CscOverride {
         directory: data_dir.join("files/csc-generated"),
-        xml,
+        features,
     })
+}
+
+fn read_factory() -> Result<Vec<u8>, String> {
+    let mut value = [0u8; 92];
+    let len = unsafe {
+        libc::__system_property_get(c"mdc.system.path".as_ptr(), value.as_mut_ptr().cast())
+    };
+    let path = value
+        .get(..len.max(0) as usize)
+        .ok_or("invalid factory mdc.system.path")?;
+    let directory = Path::new(std::str::from_utf8(path).map_err(|err| err.to_string())?);
+    if !directory.is_absolute() {
+        return Err("factory mdc.system.path is unavailable".into());
+    }
+
+    let path = directory.join("cscfeature.xml");
+    let mut file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(&path)
+        .map_err(|err| format!("could not open factory {}: {err}", path.display()))?;
+    if !file.metadata().map_err(|err| err.to_string())?.is_file() {
+        return Err("factory CSC is not a regular file".into());
+    }
+    let mut data = Vec::new();
+    file.read_to_end(&mut data).map_err(|err| err.to_string())?;
+    Ok(data)
 }
 
 fn merge_features(xml: &str, mut features: BTreeMap<String, String>) -> Result<String, String> {

@@ -1,6 +1,5 @@
 mod config;
 mod csc;
-mod csc_companion;
 mod csc_decoder;
 mod generated_csc;
 mod hook;
@@ -12,7 +11,7 @@ use jni::{objects::JString, sys::jboolean, JNIEnv};
 use zygisk_api::{
     api::{v4::ZygiskOption, ZygiskApi, V4},
     raw::ZygiskRaw,
-    register_companion, register_module, ZygiskModule,
+    register_module, ZygiskModule,
 };
 
 #[derive(Default)]
@@ -121,7 +120,7 @@ fn configure(
         app.csc_features.is_some()
     );
     let csc_override = match app.csc_features {
-        Some(features) => match generated_csc::prepare(api, data_dir, features) {
+        Some(features) => match generated_csc::prepare(data_dir, features) {
             Ok(override_file) => Some(override_file),
             Err(reason) => {
                 log::warn!("Using factory CSC for {package} ({process}): {reason}");
@@ -144,5 +143,3 @@ fn configure(
 }
 
 register_module!(SamsungCscModule);
-
-register_companion!(csc_companion::serve);
