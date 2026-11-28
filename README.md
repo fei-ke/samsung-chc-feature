@@ -22,7 +22,9 @@ rustup target add aarch64-linux-android
 
 ## 进程级 CSC 和属性覆盖
 
-在模块管理器中安装 ZIP，启用兼容 Zygisk V4 的注入环境并重启。编辑模块目录中的 `config.yml`，通常为 `/data/adb/modules/samsung-chc-feature/config.yml`。升级前先备份设备上的配置。旧配置中的 `csc` 和其他未知字段会被忽略。要覆盖 CSC，请在 `csc_features` 中填写对应的键和值。
+在模块管理器中安装 ZIP，启用兼容 Zygisk V4 的注入环境并重启。使用 root 权限编辑 `/data/adb/samsung-chc-feature/config.yml`。首次安装使用随包默认配置，从旧版直接升级时会迁移当前模块目录中的配置。已有独立配置会在升级、卸载和重装后保留。
+
+旧配置中的 `csc` 和其他未知字段会被忽略。要覆盖 CSC，请在 `csc_features` 中填写对应的键和值。
 
 ```yaml
 spoof:

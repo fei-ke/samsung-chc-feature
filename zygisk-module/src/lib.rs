@@ -1,4 +1,5 @@
 mod config;
+mod config_companion;
 mod csc;
 mod csc_decoder;
 mod generated_csc;
@@ -11,7 +12,7 @@ use jni::{objects::JString, sys::jboolean, JNIEnv};
 use zygisk_api::{
     api::{v4::ZygiskOption, ZygiskApi, V4},
     raw::ZygiskRaw,
-    register_module, ZygiskModule,
+    register_companion, register_module, ZygiskModule,
 };
 
 #[derive(Default)]
@@ -108,7 +109,7 @@ fn configure(
     let Some(package) = data_dir.file_name().and_then(|name| name.to_str()) else {
         return false;
     };
-    let Some(config) = config::Config::read(api.get_module_dir()) else {
+    let Some(config) = config_companion::read(api) else {
         return false;
     };
     let Some(app) = config.select(package, process) else {
@@ -143,3 +144,4 @@ fn configure(
 }
 
 register_module!(SamsungCscModule);
+register_companion!(config_companion::serve);
