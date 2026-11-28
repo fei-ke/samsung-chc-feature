@@ -38,7 +38,6 @@ impl ZygiskModule for SamsungCscModule {
             api.set_option(ZygiskOption::DlCloseModuleLibrary);
             return;
         };
-        let calendar = process.split(':').next() == Some("com.samsung.android.calendar");
         let uid = *args.uid;
         // The Zygisk header defines jboolean*, while zygisk-api 0.0.2 declares
         // this slot as Option<&jint>. Read the nullable pointer and its byte.
@@ -48,14 +47,9 @@ impl ZygiskModule for SamsungCscModule {
                 .read();
             !flag.is_null() && flag.read() != 0
         };
-        if calendar {
-            log::info!(
-                "Calendar pre_app_specialize: {process}, uid={uid}, child_zygote={child_zygote}"
-            );
-        }
         if !(10_000..=19_999).contains(&(uid % 100_000))
             || child_zygote
-            || !configure(&mut api, &mut env, args.app_data_dir, &process, calendar)
+            || !configure(&mut api, &mut env, args.app_data_dir, &process)
         {
             api.set_option(ZygiskOption::DlCloseModuleLibrary);
         }
@@ -65,13 +59,10 @@ impl ZygiskModule for SamsungCscModule {
         &self,
         _api: ZygiskApi<'a, V4>,
         mut env: JNIEnv<'a>,
-        args: &'a <V4 as ZygiskRaw<'_>>::AppSpecializeArgs,
+        _args: &'a <V4 as ZygiskRaw<'_>>::AppSpecializeArgs,
     ) {
         if hook::activate_csc() {
-            let process = read_jstring(&mut env, args.nice_name);
-            let calendar = process.as_deref().and_then(|name| name.split(':').next())
-                == Some("com.samsung.android.calendar");
-            hook::reload_samsung_csc(&mut env, calendar);
+            hook::reload_samsung_csc(&mut env);
         }
     }
 
@@ -103,12 +94,8 @@ fn configure(
     env: &mut JNIEnv<'_>,
     app_data_dir: &JString<'_>,
     process: &str,
-    calendar: bool,
 ) -> bool {
     let Some(app_data_dir) = read_jstring(env, app_data_dir) else {
-        if calendar {
-            log::warn!("Calendar process {process} has no app data directory");
-        }
         return false;
     };
     let data_dir = Path::new(&app_data_dir);
@@ -122,13 +109,10 @@ fn configure(
     let Some(package) = data_dir.file_name().and_then(|name| name.to_str()) else {
         return false;
     };
-    let Some(config) = config::Config::read(api.get_module_dir(), calendar) else {
+    let Some(config) = config::Config::read(api.get_module_dir()) else {
         return false;
     };
     let Some(app) = config.select(package, process) else {
-        if calendar {
-            log::info!("No eligible configuration for {package} ({process})");
-        }
         return false;
     };
 

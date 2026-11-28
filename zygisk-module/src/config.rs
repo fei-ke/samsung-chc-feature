@@ -31,11 +31,8 @@ impl Config {
         serde_yaml::from_value(yaml)
     }
 
-    pub fn read(module_dir: RawFd, log_read_failure: bool) -> Option<Self> {
+    pub fn read(module_dir: RawFd) -> Option<Self> {
         if module_dir < 0 {
-            if log_read_failure {
-                log::warn!("Zygisk did not provide the module directory");
-            }
             return None;
         }
         // Zygisk transfers ownership of the module directory descriptor to the caller.
@@ -48,12 +45,6 @@ impl Config {
             )
         };
         if fd < 0 {
-            if log_read_failure {
-                log::warn!(
-                    "Cannot open config.yml: {}",
-                    std::io::Error::last_os_error()
-                );
-            }
             return None;
         }
         let file = unsafe { File::from_raw_fd(fd) };

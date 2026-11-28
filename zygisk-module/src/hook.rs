@@ -41,7 +41,7 @@ pub fn activate_csc() -> bool {
     }
 }
 
-pub fn reload_samsung_csc(env: &mut JNIEnv<'_>, calendar: bool) {
+pub fn reload_samsung_csc(env: &mut JNIEnv<'_>) {
     let Some(directory) = ACTIVE_CSC.get() else {
         return;
     };
@@ -66,26 +66,11 @@ pub fn reload_samsung_csc(env: &mut JNIEnv<'_>, calendar: bool) {
             "Ran native SemCscFeature loader for {}",
             directory.display()
         );
-        if calendar {
-            let key = env.new_string("CscFeature_Calendar_EnableLocalHolidayDisplay")?;
-            let value = env
-                .call_method(
-                    &instance,
-                    "getString",
-                    "(Ljava/lang/String;)Ljava/lang/String;",
-                    &[JValue::Object(&key)],
-                )?
-                .l()?;
-            let value = JString::from(value);
-            if let Some(value) = crate::read_jstring(env, &value) {
-                log::info!("Native CSC CscFeature_Calendar_EnableLocalHolidayDisplay={value}");
-            }
-        }
         Ok::<(), jni::errors::Error>(())
     });
     if let Err(err) = result {
         let _ = env.exception_clear();
-        log::warn!("Could not refresh or verify native SemCscFeature: {err}");
+        log::warn!("Could not refresh native SemCscFeature: {err}");
     }
 }
 
