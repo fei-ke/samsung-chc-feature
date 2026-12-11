@@ -2,6 +2,7 @@
 # spoof:
 #   com.example.app:
 #     enabled: true # 默认开启，改为 false 可禁用该应用所有进程的 Hook
+#     description: 示例应用 # 可选，仅用于 WebUI 展示
 #     process: [com.example.app] # 不写 process 将匹配该包的所有进程
 #     csc_features:
 #       CscFeature_Calendar_EnableLocalHolidayDisplay: "CHINA"
@@ -38,19 +39,24 @@ chc_properties: &chc
 
 spoof:
   com.sec.android.daemonapp:
+    description: 国行区域属性
     properties: *chc
 
   com.sec.android.app.camera:
+    description: 国行区域属性
     properties: *chc
 
   com.samsung.android.calendar:
+    description: 国行区域属性 · 中国节假日
     properties: *chc
     csc_features:
       CscFeature_Calendar_EnableLocalHolidayDisplay: "CHINA"
 
   com.sec.android.gallery3d:
+    description: 国行区域属性
     properties: *chc
 
   com.samsung.android.service.airviewdictionary:
+    description: Google 翻译
     csc_features:
       CscFeature_SPen_ConfigDefTranslatorSolution: "Google"

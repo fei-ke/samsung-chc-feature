@@ -6,10 +6,9 @@ use std::{
 
 use zygisk_api::api::{ZygiskApi, V4};
 
-use crate::config::Config;
+use crate::config::{Config, MAX_CONFIG};
 
 const CONFIG_PATH: &str = "/data/adb/samsung-chc-feature/config.yml";
-const MAX_CONFIG: usize = 128 * 1024;
 
 pub fn read(api: &mut ZygiskApi<'_, V4>) -> Option<Config> {
     let data = api

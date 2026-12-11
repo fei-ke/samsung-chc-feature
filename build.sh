@@ -13,7 +13,7 @@ if ! printf '%s\n' "$module_id" | LC_ALL=C grep -Exq '[a-zA-Z][a-zA-Z0-9._-]+' |
   echo 'module.prop 的 ID 或版本无效。' >&2
   exit 1
 fi
-for tool in cargo zip unzip; do
+for tool in cargo zip unzip npm; do
   command -v "$tool" >/dev/null 2>&1 || {
     echo "需要安装 $tool 才能打包。" >&2
     exit 1
@@ -45,11 +45,13 @@ CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$linker" CARGO_TARGET_DIR="$target_di
   cargo build --locked --release --target aarch64-linux-android \
   --manifest-path zygisk-module/Cargo.toml
 
+(cd webui && npm ci --no-fund --no-audit && npm test && npm run build)
 mkdir -p dist
 output="dist/$module_id-$version.zip"
 staging=$(mktemp -d "$PROJECT_DIR/dist/.build.XXXXXX")
 archive="$staging/module.zip"
 cleanup() {
+  rm -rf "$staging/webroot" "$staging/chc-config"
   if [ -d "$staging/zygisk" ]; then
     rm -f "$staging/zygisk/arm64-v8a.so"
     rmdir "$staging/zygisk"
@@ -67,7 +69,9 @@ zip -q -r -X -y "$archive" module.prop customize.sh config.yml system -x \
   '*/oat/' '*/oat/*' '*.odex' '*.vdex'
 mkdir "$staging/zygisk"
 cp "$target_dir/aarch64-linux-android/release/libsamsung_csc.so" "$staging/zygisk/arm64-v8a.so"
-(cd "$staging" && zip -q -X "$archive" zygisk/arm64-v8a.so)
+cp -R webui/dist "$staging/webroot"
+cp "$target_dir/aarch64-linux-android/release/chc-config" "$staging/chc-config"
+(cd "$staging" && zip -qr -X "$archive" zygisk/arm64-v8a.so webroot chc-config)
 unzip -tq "$archive"
 mv -f "$archive" "$output"
 printf '已生成：%s/%s\n' "$PROJECT_DIR" "$output"

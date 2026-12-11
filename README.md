@@ -13,11 +13,36 @@ CLocationService 内置百度、高德、腾讯网络定位引擎。
 
 ## 打包
 
-打包需要 Rust 的 Android ARM64 target 和 Android NDK。脚本从 Android SDK 查找 NDK，也可用 `ANDROID_NDK_HOME` 指定路径。
+打包需要 Node.js 22、npm、Rust 1.93 或以上版本的 Android ARM64 target 和 Android NDK。脚本从 Android SDK 查找 NDK，也可用 `ANDROID_NDK_HOME` 指定路径。
 
 ```sh
 rustup target add aarch64-linux-android
 ./build.sh
+```
+
+## WebUI
+
+安装模块并重启后，在 KernelSU 管理器中打开模块 WebUI，或使用支持 KernelSU 接口的独立管理器（如 KsuWebUIStandalone）。所有页面资源都随包提供，无需联网或常驻服务。管理器未提供应用名称或图标时，页面会回退到内置名称、包名和占位图标。
+
+- 首页开关立即保存。点应用可编辑用途（可选的 `description`）、进程范围、系统属性、CSC 特性和 Build 属性。详情页需点「保存」。有未保存的修改时，返回或取消会先询问是否放弃。
+- 在支持 WebView 历史导航的管理器中，系统返回键和侧滑返回会优先关闭弹窗，再逐级返回。保存成功会回到首页，首页返回可退出 WebUI。
+- 「添加应用」可按名称或包名搜索当前用户的已安装应用，也可输入包名。需要至少一个有效覆盖项才会产生实际效果。删除配置不会卸载应用。
+- 「公共配置」管理顶层带锚点的字符串键值表。应用中选择公共引用后可单独覆盖某个键。修改公共表会影响所有引用方。整套模板、多来源合并以及删除公共块请使用 YAML 编辑器。可视化编辑会重新排版 YAML，建议复杂配置先自行留存副本。
+- 保存时校验配置和 128 KiB 大小上限。若磁盘文件已变更，请先保留自己的编辑，再从首页重新加载。每次成功替换有效配置前，会在同目录保留一份 `config.yml.bak`，可在「恢复上次备份」中预览并确认恢复。首次保存前可能没有备份。
+- 重新启动目标进程后生效。强制停止仅针对当前 Android 用户，需要单独确认。首页的启用数来自配置，不代表 Hook 已在运行。网络定位和相册 APK 挂载不受这些开关影响。
+
+### WebUI 开发和验证
+
+`./build.sh` 会安装锁定的前端依赖、运行配置测试并将构建结果放入 ZIP 的 `webroot/`。独立的 ARM64 工具 `chc-config` 复用模块解析器，负责固定路径下的读写和备份。浏览器测试使用模拟的管理器接口，不操作手机。
+
+```sh
+cargo test --locked --manifest-path zygisk-module/Cargo.toml --bin chc-config
+cd webui
+npm ci
+npm test
+npm run build
+npx playwright install chromium
+npm run test:browser
 ```
 
 ## 进程级 CSC 和属性覆盖

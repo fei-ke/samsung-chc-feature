@@ -23,6 +23,7 @@ fn default_enabled() -> bool {
     true
 }
 
+pub const MAX_CONFIG: usize = 128 * 1024;
 pub const CSC_PATH: &str = "mdc.system.path";
 
 impl Config {

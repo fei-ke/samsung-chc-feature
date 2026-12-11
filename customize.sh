@@ -20,3 +20,4 @@ if [ ! -f "$config_file" ]; then
   fi
   rm -f "$temp_file"
 fi
+set_perm "$MODPATH/chc-config" 0 0 0755
