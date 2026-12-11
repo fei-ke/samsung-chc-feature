@@ -1,6 +1,7 @@
 # 样例:
 # spoof:
 #   com.example.app:
+#     enabled: true # 默认开启，改为 false 可禁用该应用所有进程的 Hook
 #     process: [com.example.app] # 不写 process 将匹配该包的所有进程
 #     csc_features:
 #       CscFeature_Calendar_EnableLocalHolidayDisplay: "CHINA"

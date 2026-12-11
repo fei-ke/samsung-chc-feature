@@ -29,6 +29,7 @@ rustup target add aarch64-linux-android
 ```yaml
 spoof:
   com.example.app:
+    enabled: true
     process: [com.example.app, "com.example.app:remote"]
     csc_features:
       CscFeature_Calendar_EnableLocalHolidayDisplay: "CHINA"
@@ -38,7 +39,10 @@ spoof:
       BRAND: "example"
 ```
 
-`spoof` 下的键是包名。省略 `process` 时匹配该包的所有普通应用进程；也可逐个列出完整进程名。显式空列表跳过该包。配置更新后，使用强制停止和重新启动来创建新进程。
+`spoof` 下的键是包名。修改配置后，强制停止并重新打开目标应用即可生效。
+
+- `enabled` 默认为 `true`。设为 `false` 时，模块跳过该应用的所有进程，保留原有配置。请使用不带引号的布尔值。
+- 开启后，省略 `process` 时匹配该包的所有普通应用进程，也可逐个列出完整进程名。显式空列表 `process: []` 仍会跳过该包。
 
 - 配置 `csc_features` 后，模块基于当前原厂表生成完整的 CSC 文件，三星原生 `SemCscFeature` 加载并解析整张表。
 - `properties` 和 `build` 均为可选映射，可独立使用。前者覆盖经过 `SystemProperties.native_get(String, String)` 的精确键，后者设置 `android.os.Build` 的指定静态字符串字段。

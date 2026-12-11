@@ -9,12 +9,18 @@ pub struct Config {
 
 #[derive(Deserialize)]
 pub struct AppConfig {
+    #[serde(default = "default_enabled")]
+    pub enabled: bool,
     pub process: Option<Vec<String>>,
     pub csc_features: Option<BTreeMap<String, String>>,
     #[serde(default)]
     pub properties: HashMap<String, String>,
     #[serde(default)]
     pub build: HashMap<String, String>,
+}
+
+fn default_enabled() -> bool {
+    true
 }
 
 pub const CSC_PATH: &str = "mdc.system.path";
@@ -28,6 +34,9 @@ impl Config {
 
     pub fn select(mut self, package: &str, process: &str) -> Option<AppConfig> {
         let app = self.spoof.remove(package)?;
+        if !app.enabled {
+            return None;
+        }
         if app
             .process
             .as_ref()
@@ -51,6 +60,26 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::Config;
+
+    #[test]
+    fn enabled_gates_process_selection_per_app() {
+        let yaml = br#"
+spoof:
+  default: {}
+  disabled: {enabled: false, process: [main], properties: {key: value}}
+  active: {enabled: true, process: [main]}
+"#;
+        let matches = |package, process| {
+            Config::parse(yaml)
+                .unwrap()
+                .select(package, process)
+                .is_some()
+        };
+        assert!(matches("default", "remote"));
+        assert!(!matches("disabled", "main"));
+        assert!(matches("active", "main"));
+        assert!(!matches("active", "remote"));
+    }
 
     #[test]
     fn app_merges_are_shallow_and_explicit_fields_win() {
