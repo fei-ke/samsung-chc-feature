@@ -1,9 +1,6 @@
 mod config;
 mod config_companion;
-mod csc;
-mod csc_decoder;
-mod floating_feature;
-mod generated_csc;
+mod feature_table;
 mod hook;
 
 use config::Target;
@@ -58,7 +55,7 @@ impl ZygiskModule for SamsungCscModule {
         mut env: JNIEnv<'a>,
         _args: &'a <V4 as ZygiskRaw<'_>>::AppSpecializeArgs,
     ) {
-        activate(&mut env);
+        feature_table::apply(&mut env);
     }
 
     fn pre_server_specialize<'a>(
@@ -79,7 +76,7 @@ impl ZygiskModule for SamsungCscModule {
         mut env: JNIEnv<'a>,
         _args: &'a <V4 as ZygiskRaw<'_>>::ServerSpecializeArgs,
     ) {
-        activate(&mut env);
+        feature_table::apply(&mut env);
     }
 }
 
@@ -89,13 +86,6 @@ fn init_logger() {
             .with_max_level(log::LevelFilter::Info)
             .with_tag("SamsungCscZygisk"),
     );
-}
-
-fn activate(env: &mut JNIEnv<'_>) {
-    floating_feature::apply(env);
-    if hook::activate_csc() {
-        hook::reload_samsung_csc(env);
-    }
 }
 
 fn read_jstring(env: &mut JNIEnv<'_>, value: &JString<'_>) -> Option<String> {
@@ -112,11 +102,7 @@ fn read_jstring(env: &mut JNIEnv<'_>, value: &JString<'_>) -> Option<String> {
 }
 
 fn configure(api: &mut ZygiskApi<'_, V4>, env: &mut JNIEnv<'_>, target: Target<'_>) -> bool {
-    let Target {
-        package,
-        process,
-        csc_directory,
-    } = target;
+    let Target { package, process } = target;
     let Some(config) = config_companion::read(api) else {
         return false;
     };
@@ -124,22 +110,9 @@ fn configure(api: &mut ZygiskApi<'_, V4>, env: &mut JNIEnv<'_>, target: Target<'
         return false;
     };
 
-    log::info!(
-        "Matched {package} ({process}), CSC enabled: {}",
-        app.csc_features.is_some()
-    );
-    let csc_override = match app.csc_features {
-        Some(features) => match generated_csc::prepare(csc_directory, features) {
-            Ok(override_file) => Some(override_file),
-            Err(reason) => {
-                log::warn!("Using factory CSC for {package} ({process}): {reason}");
-                None
-            }
-        },
-        None => None,
-    };
-    let needs_hook = csc_override.is_some() || !app.properties.is_empty();
-    let hooked = needs_hook && hook::install(api, env, app.properties, csc_override);
+    log::info!("Matched {package} ({process})");
+    let needs_hook = !app.properties.is_empty();
+    let hooked = needs_hook && hook::install(api, env, app.properties);
     hook::hook_build(env, app.build);
     if hooked {
         log::info!("Installed SystemProperties hook for {package} ({process})");
@@ -148,8 +121,9 @@ fn configure(api: &mut ZygiskApi<'_, V4>, env: &mut JNIEnv<'_>, target: Target<'
     } else {
         log::info!("No SystemProperties hook needed for {package} ({process})");
     }
-    let pending_floating = floating_feature::prepare(app.floating_features);
-    hooked || pending_floating
+    let pending =
+        feature_table::prepare(app.floating_features, app.csc_features.unwrap_or_default());
+    hooked || pending
 }
 
 register_module!(SamsungCscModule);

@@ -59,13 +59,6 @@ export function parse(text: string) {
           id + " 的 " + key + " 键值须为字符串，请为数字和布尔文本加引号",
         );
     }
-    const props = a.properties ?? {};
-    if (
-      "mdc.system.path" in props ||
-      (a.csc_features &&
-        ("mdc.unified" in props || "mdc.omc.update_version" in props))
-    )
-      throw Error(id + " 的 mdc 属性与 CSC 规则冲突");
   }
   const shared: Shared[] = [];
   for (const key of Object.keys(data)) {

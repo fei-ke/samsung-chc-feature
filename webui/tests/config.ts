@@ -82,7 +82,7 @@ test("reject invalid or oversized input", () => {
     "properties: {prop: true}",
     "floating_features: {flag: false}",
     "process: app",
-    "properties: {mdc.system.path: bad}",
+    "csc_features: {CscFeature_Test: 123}",
   ])
     assert.throws(() => parse("spoof: {app: {" + value + "}}"));
 });
@@ -101,4 +101,19 @@ test("avoid replacing aliases from multi-source merges", () => {
     /多来源/,
   );
   assert.throws(() => editShared(m, "other", [], "a"));
+});
+
+test("CSC preserves explicit mdc properties and string values", () => {
+  const m = parse(`spoof:
+  app:
+    properties:
+      mdc.system.path: /example
+      mdc.unified: "true"
+      mdc.omc.update_version: "1"
+    csc_features: {CscFeature_Test: "false"}`);
+  const app = parse(serialize(m)).apps.app;
+  assert.equal(app.properties!["mdc.system.path"], "/example");
+  assert.equal(app.properties!["mdc.unified"], "true");
+  assert.equal(app.properties!["mdc.omc.update_version"], "1");
+  assert.equal(app.csc_features!.CscFeature_Test, "false");
 });

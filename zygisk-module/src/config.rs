@@ -1,6 +1,6 @@
 use std::{
-    collections::{BTreeMap, HashMap},
-    path::{Component, Path, PathBuf},
+    collections::HashMap,
+    path::{Component, Path},
 };
 
 use serde::Deserialize;
@@ -15,7 +15,7 @@ pub struct AppConfig {
     #[serde(default = "default_enabled")]
     pub enabled: bool,
     pub process: Option<Vec<String>>,
-    pub csc_features: Option<BTreeMap<String, String>>,
+    pub csc_features: Option<HashMap<String, String>>,
     #[serde(default)]
     pub floating_features: HashMap<String, String>,
     #[serde(default)]
@@ -29,12 +29,10 @@ fn default_enabled() -> bool {
 }
 
 pub const MAX_CONFIG: usize = 128 * 1024;
-pub const CSC_PATH: &str = "mdc.system.path";
 
 pub struct Target<'a> {
     pub package: &'a str,
     pub process: &'a str,
-    pub csc_directory: PathBuf,
 }
 
 impl<'a> Target<'a> {
@@ -51,18 +49,13 @@ impl<'a> Target<'a> {
         if package == "android" {
             return None;
         }
-        Some(Self {
-            package,
-            process,
-            csc_directory: data_dir.join("files/csc-generated"),
-        })
+        Some(Self { package, process })
     }
 
     pub fn server() -> Self {
         Self {
             package: "android",
             process: "system_server",
-            csc_directory: "/data/system/samsung-chc-feature/csc-generated".into(),
         }
     }
 }
@@ -86,15 +79,6 @@ impl Config {
         {
             return None;
         }
-        if app.properties.contains_key(CSC_PATH)
-            || (app.csc_features.is_some()
-                && ["mdc.unified", "mdc.omc.update_version"]
-                    .iter()
-                    .any(|key| app.properties.contains_key(*key)))
-        {
-            log::warn!("Invalid CSC property mapping for {package}");
-            return None;
-        }
         Some(app)
     }
 }
@@ -102,6 +86,21 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::{Config, Path, Target};
+
+    #[test]
+    fn csc_accepts_explicit_mdc_properties() {
+        let yaml = br#"spoof:
+  app:
+    properties:
+      mdc.system.path: /example
+      mdc.omc.update_version: "1"
+      mdc.unified: "true"
+    csc_features: {CscFeature_Test: "value"}
+"#;
+        let app = Config::parse(yaml).unwrap().select("app", "app").unwrap();
+        assert_eq!(app.properties.len(), 3);
+        assert_eq!(app.csc_features.unwrap()["CscFeature_Test"], "value");
+    }
 
     #[test]
     fn system_apps_and_framework_are_separate_targets() {
@@ -127,14 +126,9 @@ mod tests {
         assert_eq!(app.floating_features["flag"], "true");
         assert_eq!(app.build["MODEL"], "demo");
         assert_eq!(app.csc_features.unwrap()["CscFeature_Test"], "1");
-        assert_eq!(
-            server.csc_directory,
-            Path::new("/data/system/samsung-chc-feature/csc-generated")
-        );
         let path = Path::new("/data/user_de/0/com.android.settings");
         let settings = Target::app(path, "com.android.settings").unwrap();
         assert_eq!(select(&settings).properties["example"], "settings");
-        assert_eq!(settings.csc_directory, path.join("files/csc-generated"));
         assert!(Target::app(Path::new("/data/user/0/android"), "android").is_none());
         assert!(Target::app(Path::new("/data/../com.android.settings"), "x").is_none());
         for fields in ["enabled: false", "process: []", "process: [android]"] {
@@ -276,7 +270,7 @@ spoof:
     #[test]
     fn string_fields_reject_non_string_yaml_values() {
         for value in ["true", "123", "0x10", "null", "~", ""] {
-            for field in ["properties", "floating_features"] {
+            for field in ["properties", "floating_features", "csc_features"] {
                 let yaml = format!("spoof:\n  app:\n    {field}:\n      example: {value}\n");
                 assert!(Config::parse(yaml.as_bytes()).is_err(), "{yaml}");
             }

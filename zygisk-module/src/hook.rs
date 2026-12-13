@@ -1,8 +1,4 @@
-use std::{
-    collections::HashMap,
-    path::PathBuf,
-    sync::{Mutex, OnceLock},
-};
+use std::{collections::HashMap, sync::OnceLock};
 
 use jni::{
     objects::{JString, JValue},
@@ -12,67 +8,10 @@ use jni::{
 };
 use zygisk_api::api::{ZygiskApi, V4};
 
-use crate::{config::CSC_PATH, csc, generated_csc::CscOverride};
-
 type NativeGet = unsafe extern "C" fn(*mut RawEnv, jclass, jstring, jstring) -> jstring;
 
-struct Overrides {
-    properties: HashMap<String, String>,
-}
-
 static ORIGINAL: OnceLock<NativeGet> = OnceLock::new();
-static OVERRIDES: OnceLock<Overrides> = OnceLock::new();
-static PENDING_CSC: Mutex<Option<CscOverride>> = Mutex::new(None);
-static ACTIVE_CSC: OnceLock<PathBuf> = OnceLock::new();
-
-pub fn activate_csc() -> bool {
-    let Ok(mut pending) = PENDING_CSC.lock() else {
-        return false;
-    };
-    let Some(override_file) = pending.take() else {
-        return false;
-    };
-    match override_file.publish() {
-        Ok(directory) => ACTIVE_CSC.set(directory).is_ok(),
-        Err(reason) => {
-            log::warn!("Using original {CSC_PATH}: {reason}");
-            false
-        }
-    }
-}
-
-pub fn reload_samsung_csc(env: &mut JNIEnv<'_>) {
-    let Some(directory) = ACTIVE_CSC.get() else {
-        return;
-    };
-    if checked_csc_directory(directory).is_none() {
-        return;
-    }
-
-    // A singleton can already contain the factory table when the app starts.
-    // Use Samsung's loader so this process sees the redirected directory even then.
-    let result = env.with_local_frame(8, |env| {
-        let class = env.find_class("com/samsung/android/feature/SemCscFeature")?;
-        let instance = env
-            .call_static_method(
-                class,
-                "getInstance",
-                "()Lcom/samsung/android/feature/SemCscFeature;",
-                &[],
-            )?
-            .l()?;
-        env.call_method(&instance, "loadFeatureFile", "()V", &[])?;
-        log::info!(
-            "Ran native SemCscFeature loader for {}",
-            directory.display()
-        );
-        Ok::<(), jni::errors::Error>(())
-    });
-    if let Err(err) = result {
-        let _ = env.exception_clear();
-        log::warn!("Could not refresh native SemCscFeature: {err}");
-    }
-}
+static OVERRIDES: OnceLock<HashMap<String, String>> = OnceLock::new();
 
 unsafe extern "C" fn native_get(
     raw_env: *mut RawEnv,
@@ -94,51 +33,14 @@ unsafe extern "C" fn native_get(
         return fallback();
     };
 
-    let value = if key == CSC_PATH {
-        ACTIVE_CSC
-            .get()
-            .and_then(|directory| checked_csc_directory(directory))
-    } else {
-        overrides.properties.get(&key).map(String::as_str)
+    let Some(value) = overrides.get(&key) else {
+        return fallback();
     };
-    match value {
-        Some(value) => match env.new_string(value) {
-            Ok(result) => {
-                if key == CSC_PATH {
-                    log::info!("Redirecting {CSC_PATH} to {value}");
-                }
-                result.into_raw()
-            }
-            Err(_) => {
-                let _ = env.exception_clear();
-                if key == CSC_PATH {
-                    log::warn!("Using original {CSC_PATH}: could not allocate JNI string");
-                }
-                fallback()
-            }
-        },
-        None => fallback(),
-    }
-}
-
-fn checked_csc_directory(directory: &std::path::Path) -> Option<&str> {
-    if !csc::unified_disabled() {
-        log::warn!("Using original {CSC_PATH}: mdc.unified is not confirmed false");
-        return None;
-    }
-
-    let path = directory.join("cscfeature.xml");
-    match csc::verify_file(&path) {
-        Ok(bytes) => {
-            log::info!(
-                "Read and validated CSC file {} ({bytes} bytes)",
-                path.display()
-            );
-            directory.to_str()
-        }
-        Err(reason) => {
-            log::warn!("Using original {CSC_PATH}: {}: {reason}", path.display());
-            None
+    match env.new_string(value) {
+        Ok(result) => result.into_raw(),
+        Err(_) => {
+            let _ = env.exception_clear();
+            fallback()
         }
     }
 }
@@ -147,7 +49,6 @@ pub fn install(
     api: &mut ZygiskApi<'_, V4>,
     env: &mut JNIEnv<'_>,
     properties: HashMap<String, String>,
-    csc_override: Option<CscOverride>,
 ) -> bool {
     let mut methods = [JNINativeMethod {
         name: c"native_get".as_ptr().cast_mut(),
@@ -173,10 +74,7 @@ pub fn install(
 
     let original: NativeGet = unsafe { std::mem::transmute(original) };
     let _ = ORIGINAL.set(original);
-    let _ = OVERRIDES.set(Overrides { properties });
-    if let Ok(mut pending) = PENDING_CSC.lock() {
-        *pending = csc_override;
-    }
+    let _ = OVERRIDES.set(properties);
     true
 }
 

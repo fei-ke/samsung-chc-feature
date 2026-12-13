@@ -70,16 +70,16 @@ spoof:
 
 - `enabled` 默认为 `true`。设为 `false` 时，模块跳过该应用的所有进程，保留原有配置。请使用不带引号的布尔值。
 - 开启后，省略 `process` 时匹配该包的所有可匹配进程，也可逐个列出完整进程名。显式空列表 `process: []` 仍会跳过该包。
-- 配置 `csc_features` 后，模块基于当前原厂表生成完整的 CSC 文件，三星原生 `SemCscFeature` 加载并解析整张表。
+- `csc_features` 和 `floating_features` 可单独或同时配置。省略或填写 `{}` 时跳过对应的表。
 - `properties` 和 `build` 均为可选映射，可独立使用。前者覆盖经过 `SystemProperties.native_get(String, String)` 的精确键，后者设置 `android.os.Build` 的指定静态字符串字段。
 - `properties`、`build`、`csc_features`、`floating_features` 的键和值都必须是 YAML 字符串。`CHC` 这样的普通文本可以直接写。表示布尔值、数字或空值的文本要加引号，例如 `"true"`、`"123"`、`"0x10"`、`"null"` 或 `"~"`。空字符串写成 `""`，空映射写成 `{}`。升级旧配置时也要检查这些字段，类型错误会导致整份配置加载失败。
-- `mdc.system.path` 由模块在成功生成 CSC 表后覆盖。启用 CSC 时，同一条配置也须保留 `mdc.unified` 和 `mdc.omc.update_version` 的原值。`ro.csc.country_code` 和 `ro.csc.countryiso_code` 可与 CSC 覆盖同时配置。
+- 模块不会自动覆盖 `mdc.system.path`。`properties` 中显式指定的 `mdc.*` 属性按普通属性处理，可能影响三星原厂表的加载或重载。
 
 ### 系统进程
 
-系统设置等应用按实际包名配置。保留键 `android` 仅匹配 Zygisk 的 server 回调，进程名为 `system_server`。省略 `process` 或填写 `process: [system_server]`，其余筛选规则与应用一致。支持全部四种覆盖。框架的 CSC 表写入 `/data/system/samsung-chc-feature/csc-generated/cscfeature.xml`，写入失败保留原厂路径。其他同 UID 应用不会继承此配置。
+系统设置等应用按实际包名配置。保留键 `android` 仅匹配 Zygisk 的 server 回调，进程名为 `system_server`。省略 `process` 或填写 `process: [system_server]`，其余筛选规则与应用一致。支持全部四种覆盖。其他同 UID 应用不会继承此配置。
 
-WebUI 可搜索「Android 系统框架」或 `system_server`。修改、禁用或删除框架配置后需重启手机，WebUI 不对框架执行强制停止。错误配置可能导致系统无法启动。真机验证时检查框架与系统设置的进程日志、生成路径及未配置键，确认全局属性不变。
+WebUI 可搜索「Android 系统框架」或 `system_server`。修改、禁用或删除框架配置后需重启手机，WebUI 不对框架执行强制停止。错误配置可能导致系统无法启动。真机验证时检查框架与系统设置的回读日志及未配置键，确认全局属性不变。
 
 ### 复用应用配置
 
@@ -107,27 +107,14 @@ spoof:
 
 合并来源须为映射。如果公共块 `b` 自身通过 `<<: *a` 继承，再写 `<<: *b` 时，当前版本的 `serde_yaml` 可能漏掉 `a` 中的键。请把 `a`、`b` 定义成独立映射，在使用处写 `<<: [*b, *a]`。
 
-### FloatingFeature 覆盖
+### CSC 和 FloatingFeature 内存覆盖
 
-`floating_features` 可独立使用。省略或填写 `{}` 时不访问三星单例。命中进程完成 specialize 后，模块在刷新 CSC 前通过 JNI 向 `SemFloatingFeature.getInstance().mFeatureList` 写入指定键，保留其他原值。三星原生 getter 负责解析布尔、整数和字符串。系统 XML 不变。已在 Zygote 或覆盖前缓存到其他类的值不会更新，直接读取 XML 的代码也不受影响。
+目标进程完成 specialize 后，模块依次处理 `SemFloatingFeature` 和 `SemCscFeature`。通过 JNI 取得单例，将指定字符串键值写入各自的 `mFeatureList`，保留未配置键。写入前先调用一次 CSC 原生 getter，让三星自行检查当前版本。写入后用原生 `getString` 逐项回读，日志标签为 `SamsungCscZygisk`。只有配置了系统属性才需要安装 SystemProperties Hook。
 
-真机验证时分别在目标进程和对照进程查询原有键、新增键和未配置键。单独启用和搭配 CSC、系统属性、Build 各测一次，再关闭配置并冷启动检查原值。
-
-### 自动生成 CSC 表
-
-```yaml
-spoof:
-  com.samsung.android.calendar:
-    csc_features:
-      CscFeature_Calendar_EnableLocalHolidayDisplay: "CHINA"
-```
-
-冷启动时，目标应用进程完成 specialize 后，以自身权限读取原厂 `mdc.system.path` 目录下的 `cscfeature.xml`。模块支持 UTF-8 明文表和三星 One UI 的旋转、异或加 gzip 编码，可替换现有键或添加键。应用进程把完整表原子写入 `files/csc-generated/cscfeature.xml`，再用三星原生加载器刷新。每次启动都重新根据原厂表和配置生成；空映射、读取、解码、合并或写入失败时，本次启动使用原厂表。
-
-同进程内通过此 Hook 查询 `mdc.system.path` 的其他代码也会看到生成目录。运行中的进程仍由三星按 `mdc.omc.update_version` 判断是否重载，修改配置后应冷启动目标进程。
+模块不生成 CSC 文件，也不清理旧版本遗留文件。字符串原样写入，包含空字符串和首尾空格。三星按 `mdc.omc.update_version` 重载 CSC 时可能清空覆盖，模块不自动补写，冷启动目标进程即可重新应用。其他类已缓存的值及直接读取 XML 的代码不受影响。
 
 ### 真机验证
 
-1. 冷启动目标应用和对照应用，记录原厂 `mdc.system.path` 和三星原生 CSC 查询值。
-2. 只为目标应用配置一个 `csc_features` 键并冷启动。确认目标应用返回生成目录和修改值，对照应用仍返回原厂目录和原值。检查 shell 的全局属性及两边未配置的属性。
-3. 临时填入无效的 CSC 键并冷启动目标应用，确认生成失败回退到原厂路径。恢复有效键后冷启动，确认覆盖恢复。
+1. 在目标和对照进程记录原厂 `mdc.system.path`、日历假期、S Pen 翻译及未配置的相机防频闪值。
+2. 分别测试 CSC、FloatingFeature 和两者同时启用。通过原生 getter 检查已有键、新增键、布尔和整数值，对照进程和未配置键应保持原值。未显式配置路径时确认原厂路径不变。
+3. 关闭配置并冷启动目标进程，确认恢复原值。测试框架需重启手机。
