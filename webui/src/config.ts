@@ -39,9 +39,13 @@ export function parse(text: string) {
   const data = parseDocument(text, { merge: true }).toJS({
     maxAliasCount: 500,
   });
-  if (!isMap(doc.get("spoof")) || !mapping(data?.spoof))
+  if (!mapping(data)) throw Error("配置应为映射");
+  if (
+    data.spoof !== undefined &&
+    (!isMap(doc.get("spoof")) || !mapping(data.spoof))
+  )
     throw Error("需要 spoof 应用映射");
-  const apps = data.spoof as Record<string, App>;
+  const apps = (data.spoof ?? {}) as Record<string, App>;
   for (const [id, a] of Object.entries(apps)) {
     if (!mapping(a)) throw Error(id + " 应为应用配置");
     if (a.enabled !== undefined && typeof a.enabled !== "boolean")
@@ -72,8 +76,7 @@ export function parse(text: string) {
           throw Error("global.enabled 必须为布尔值");
         continue;
       }
-      if (!Object.hasOwn(globalFields, key))
-        throw Error("全局配置不支持 " + key);
+      if (!Object.hasOwn(globalFields, key)) continue;
       if (!strings(table)) throw Error("global." + key + " 键值须为字符串");
       for (const [name, value] of Object.entries(table)) {
         if (key === "properties") {
@@ -85,11 +88,12 @@ export function parse(text: string) {
           )
             throw Error("无效的全局系统属性 " + name);
         } else {
-          const pattern =
-            key === "csc_features"
-              ? /^CscFeature_[a-zA-Z0-9_]+$/
-              : /^SEC_FLOATING_FEATURE_[a-zA-Z0-9_]+$/;
-          if (!pattern.test(name) || /[\x00-\x08\x0B\x0C\x0E-\x1F]/.test(value))
+          // The native save helper validates the full XML name grammar.
+          if (
+            !name ||
+            /[\s<>&"'=/]/.test(name) ||
+            /[\x00-\x08\x0B\x0C\x0E-\x1F]/.test(value)
+          )
             throw Error("无效的全局特性键或值 " + name);
         }
       }

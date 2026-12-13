@@ -48,15 +48,21 @@ fn decompress_gzip(content: &[u8]) -> io::Result<String> {
 }
 
 pub fn decode(data: Vec<u8>) -> io::Result<String> {
-    if data.starts_with(&ENCODED_GZIP_HEADER) {
-        return decompress_gzip(&decode_bytes(&data));
+    let xml = if data.starts_with(&ENCODED_GZIP_HEADER) {
+        decompress_gzip(&decode_bytes(&data))?
+    } else {
+        String::from_utf8(data).map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?
+    };
+    // Samsung checks the first line for an XML declaration before choosing its decoder.
+    let text = xml.trim_start_matches(|c: char| c == '\u{feff}' || c.is_whitespace());
+    if text
+        .strip_prefix("<?xml")
+        .is_some_and(|rest| rest.starts_with(char::is_whitespace))
+    {
+        Ok(text.to_owned())
+    } else {
+        Ok(format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n{text}"
+        ))
     }
-    if data.starts_with(b"<?xml") {
-        return String::from_utf8(data)
-            .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err));
-    }
-    Err(io::Error::new(
-        io::ErrorKind::InvalidData,
-        "unrecognized CSC file header",
-    ))
 }

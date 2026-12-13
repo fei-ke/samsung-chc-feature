@@ -1,7 +1,9 @@
+mod config;
 mod csc_decoder;
 mod xml;
 
-use crate::{config::GlobalConfig, read, Config, Result, LIVE};
+use self::config::GlobalConfig;
+use crate::{read, Result, LIVE};
 use std::{
     fs::{self, OpenOptions},
     io::Write,
@@ -98,16 +100,10 @@ fn publish(module: &Path, name: &str, original: &Path, xml: &str) -> Result<()> 
 fn mount_csc(module: &Path, global: &GlobalConfig) -> Result<()> {
     let target = csc_target(&getprop("mdc.system.path")?)?;
     let unified = getprop("mdc.unified")?;
-    let country = match unified.to_ascii_lowercase().as_str() {
-        "false" => None,
-        "true" => {
-            let code = getprop("ro.csc.countryiso_code")?;
-            if code.is_empty() {
-                return Err("缺少 Unified CSC 区域".into());
-            }
-            Some(code)
-        }
-        _ => return Err("无法确定 mdc.unified".into()),
+    let country = if unified.eq_ignore_ascii_case("true") {
+        Some(getprop("ro.csc.countryiso_code")?)
+    } else {
+        None
     };
     let xml = xml::csc(fs::read(&target)?, &global.csc_features, country.as_deref())?;
     publish(module, CSC_OUTPUT, &target, &xml)?;
@@ -132,12 +128,14 @@ fn prepare_floating(module: &Path, original: &Path, global: &GlobalConfig) -> Re
     publish(module, FLOATING_OUTPUT, original, &xml)
 }
 
+pub fn validate(data: &[u8]) -> Result<()> {
+    GlobalConfig::parse(data, false)?;
+    Ok(())
+}
+
 pub fn apply(dir: &Path) -> Result<()> {
     let module = Path::new(MODULE);
-    let Some(global) = Config::parse(&read(&dir.join(LIVE))?)?
-        .global
-        .filter(|g| g.enabled)
-    else {
+    let Some(global) = GlobalConfig::parse(&read(&dir.join(LIVE))?, true)? else {
         println!("Global overrides disabled");
         return Ok(());
     };

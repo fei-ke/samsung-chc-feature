@@ -58,6 +58,7 @@ fn save(dir: &Path, expected: &[u8], data: &[u8]) -> Result<()> {
         return Err("配置超过 128 KiB".into());
     }
     Config::parse(data)?;
+    global::validate(data)?;
     let lock = File::open(dir)?;
     // Android's std::fs::File::lock returns Unsupported. Closing the directory
     // descriptor releases the flock even when save returns early.
@@ -75,7 +76,7 @@ fn save(dir: &Path, expected: &[u8], data: &[u8]) -> Result<()> {
     if expected == data {
         return Ok(());
     }
-    if Config::parse(expected).is_ok() {
+    if Config::parse(expected).is_ok() && global::validate(expected).is_ok() {
         replace(dir, BACKUP, expected)?;
     }
     if read(&live)? != expected {

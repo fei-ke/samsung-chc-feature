@@ -140,14 +140,31 @@ test("global changes preserve shared anchors and per-app overrides", () => {
   assert.deepEqual(n.apps, m.apps);
   assert.equal(n.apps[id].properties?.["ro.csc.sales_code"], "CHC");
 });
-test("global rejects unsupported fields and invalid keys", () => {
+test("global still rejects invalid names and types", () => {
   for (const item of [
     "enabled: 1",
-    "build: {}",
-    "process: []",
     "properties: {--file: x}",
-    "csc_features: {x: yes}",
+    "csc_features: {'a b': yes}",
     "floating_features: {SEC_FLOATING_FEATURE_TEST: true}",
   ])
     assert.throws(() => parse("global: {" + item + "}\nspoof: {}"));
+});
+
+test("global only accepts XML names, preserves unknown fields and allows the first app", () => {
+  const m = parse(
+    "global: {custom: 3, csc_features: {测试.键: x}, floating_features: {a-b: y}}",
+  );
+  assert.deepEqual(m.apps, {});
+  editGlobal(m, true, {
+    properties: section(m, null, "properties"),
+    csc_features: section(m, null, "csc_features"),
+    floating_features: section(m, null, "floating_features"),
+    build: { ref: "", rows: [] },
+  });
+  setEnabled(m, id, false);
+  const result = parse(serialize(m));
+  assert.equal(result.doc.getIn(["global", "custom"]), 3);
+  assert.equal(result.global?.csc_features?.["测试.键"], "x");
+  assert.equal(result.global?.floating_features?.["a-b"], "y");
+  assert.equal(result.apps[id].enabled, false);
 });

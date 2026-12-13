@@ -45,7 +45,7 @@ npm run test:browser
 
 ## 全局覆盖
 
-可选的顶层 `global` 与 `spoof` 并列，共用同一份 YAML、公共引用和字符串规则。只配置全局时保留 `spoof: {}`。省略 `global` 或设为 `enabled: false` 不应用全局覆盖。手写 `global` 时省略 `enabled` 默认开启，WebUI 新建时开关默认关闭。全局不支持 Build 或进程筛选。修改后重启手机。
+可选的顶层 `global` 与 `spoof` 并列，共用同一份 YAML、公共引用和字符串规则。只配置全局时可省略 `spoof`。省略 `global` 或设为 `enabled: false` 不应用全局覆盖。手写 `global` 时省略 `enabled` 默认开启，WebUI 新建时开关默认关闭。全局忽略未知字段，包括 Build 和进程筛选。CSC 和 FloatingFeature 键名使用合法 XML 元素名，无固定前缀。修改后重启手机。
 
 ```yaml
 global:
@@ -62,10 +62,10 @@ spoof: {}
 `post-fs-data.sh` 先清理上次生成的两份文件，再调用 `chc-config apply-global`。启动日志标签为 `SamsungChcGlobal`。在 Zygote 预加载前处理以下配置，不依赖 Zygisk。
 
 - `floating_features` 读取 `/system/etc/floating_feature.xml`，合并后写入模块的 `system/etc/floating_feature.xml`，由模块管理器挂载。KernelSU 需要可用的挂载元模块。
-- `csc_features` 读取当前 `mdc.system.path` 下的 `cscfeature.xml`，支持三星编码和 UTF-8 XML，解码合并后通过单文件 bind mount 覆盖原路径。非 Unified 修改默认 FeatureSet，Unified 只修改与当前 `ro.csc.countryiso_code` 匹配的唯一 FeatureSet。缺失或歧义时跳过该文件。
+- `csc_features` 读取当前 `mdc.system.path` 下的 `cscfeature.xml`，支持三星编码和 UTF-8 XML，解码合并后通过单文件 bind mount 覆盖原路径。仅 `mdc.unified=true` 时优先选择与 `ro.csc.countryiso_code` 匹配的所有 FeatureSet，否则或未命中时使用全部默认组。两者都没有时跳过该文件。明文可含 BOM、前导空白或省略 XML 声明，输出首行保留或补齐声明。
 - `properties` 逐项调用 `resetprop -n` 并回读，不写持久属性存储。文件路径和区域按应用这些属性前的系统值选择。后续其他启动脚本仍可能改写属性。
 
-文件先校验再原子发布，单项失败记录日志，其他类别仍会尝试。全局配置决定开机初始值，进程级配置可覆盖后续查询，无法刷新已缓存的静态常量。不要手工维护模块内的生成文件。
+原厂重复键全部替换，每组缺少的键各追加一次，每个新增节点独占一行。文件先校验再原子发布。保存时检查类型和键值，开机时跳过无效全局条目并记录日志。全局和应用配置分别解析，YAML 语法错误仍会影响两者。全局配置决定开机初始值，进程级配置可覆盖后续查询，无法刷新已缓存的静态常量。不要手工维护模块内的生成文件。
 
 验证时在重启后核对启动日志、PID 1 挂载、属性及普通应用 getter。关闭配置后重启，应恢复原厂值。可将设备文件复制到同一目录，用 `CHC_FIXTURES=/path/to/dir cargo test --locked --manifest-path zygisk-module/Cargo.toml --bin chc-config -- --include-ignored` 测试真实文件合并。
 
@@ -98,7 +98,7 @@ spoof:
 - 开启后，省略 `process` 时匹配该包的所有可匹配进程，也可逐个列出完整进程名。显式空列表 `process: []` 仍会跳过该包。
 - `csc_features` 和 `floating_features` 可单独或同时配置。省略或填写 `{}` 时跳过对应的表。
 - `properties` 和 `build` 均为可选映射，可独立使用。前者覆盖经过 `SystemProperties.native_get(String, String)` 的精确键，后者设置 `android.os.Build` 的指定静态字符串字段。
-- `properties`、`build`、`csc_features`、`floating_features` 的键和值都必须是 YAML 字符串。`CHC` 这样的普通文本可以直接写。表示布尔值、数字或空值的文本要加引号，例如 `"true"`、`"123"`、`"0x10"`、`"null"` 或 `"~"`。空字符串写成 `""`，空映射写成 `{}`。升级旧配置时也要检查这些字段，类型错误会导致整份配置加载失败。
+- `properties`、`build`、`csc_features`、`floating_features` 的键和值都必须是 YAML 字符串。`CHC` 这样的普通文本可以直接写。表示布尔值、数字或空值的文本要加引号，例如 `"true"`、`"123"`、`"0x10"`、`"null"` 或 `"~"`。空字符串写成 `""`，空映射写成 `{}`。升级旧配置时也要检查这些字段，应用配置类型错误会导致进程级配置加载失败。
 - 进程级覆盖不会自动修改 `mdc.system.path`。`properties` 中显式指定的 `mdc.*` 属性按普通属性处理，可能影响三星原厂表的加载或重载。
 
 ### 系统进程
