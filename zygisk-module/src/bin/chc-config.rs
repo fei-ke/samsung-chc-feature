@@ -8,7 +8,7 @@ use std::{
     env,
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
-    os::unix::fs::OpenOptionsExt,
+    os::{fd::AsRawFd, unix::fs::OpenOptionsExt},
     path::Path,
 };
 
@@ -57,7 +57,15 @@ fn save(dir: &Path, expected: &[u8], data: &[u8]) -> Result<()> {
     }
     Config::parse(data)?;
     let lock = File::open(dir)?;
-    lock.lock()?;
+    // Android's std::fs::File::lock returns Unsupported. Closing the directory
+    // descriptor releases the flock even when save returns early.
+    // SAFETY: lock owns the descriptor throughout the call.
+    while unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) } != 0 {
+        let err = io::Error::last_os_error();
+        if err.kind() != io::ErrorKind::Interrupted {
+            return Err(err.into());
+        }
+    }
     let live = dir.join(LIVE);
     if read(&live)? != expected {
         return Err("配置已被外部修改，请重新加载".into());
