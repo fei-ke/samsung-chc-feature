@@ -314,6 +314,7 @@ function inherited(name: string) {
                         [
                           a.properties && "系统属性",
                           a.csc_features && "CSC 特性",
+                          a.floating_features && fields.floating_features,
                           a.build && "Build 属性",
                         ]
                           .filter(Boolean)

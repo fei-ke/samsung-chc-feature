@@ -6,12 +6,14 @@
 #     process: [com.example.app] # 不写 process 将匹配该包的所有进程
 #     csc_features:
 #       CscFeature_Calendar_EnableLocalHolidayDisplay: "CHINA"
+#     floating_features:
+#       SEC_FLOATING_FEATURE_CONTEXTSERVICE_ENABLE_SURVEY_MODE: "false"
 #     properties:
 #       example.property: "example value"
 #     build:
 #       BRAND: "example"
 
-# properties、build、csc_features 的值都是字符串。数字、布尔值和 null 作为文本时要加引号，空字符串写 ""。
+# properties、build、csc_features、floating_features 的值都是字符串。数字、布尔值和 null 作为文本时要加引号，空字符串写 ""。
 # 复用与合并示例（独立配置，可复制到空文件中使用）
 # chc_properties: &chc
 #   ro.csc.country_code: China

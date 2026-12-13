@@ -22,7 +22,7 @@ rustup target add aarch64-linux-android
 
 安装模块并重启后，在 KernelSU 管理器中打开模块 WebUI，或使用支持 KernelSU 接口的独立管理器（如 KsuWebUIStandalone）。所有页面资源都随包提供，无需联网或常驻服务。管理器未提供应用名称或图标时，页面会回退到内置名称、包名和占位图标。
 
-- 首页开关立即保存。点应用可编辑用途（可选的 `description`）、进程范围、系统属性、CSC 特性和 Build 属性。详情页需点「保存」。有未保存的修改时，返回或取消会先询问是否放弃。
+- 首页开关立即保存。点应用可编辑用途（可选的 `description`）、进程范围、系统属性、CSC 特性、FloatingFeature 特性和 Build 属性。详情页需点「保存」。有未保存的修改时，返回或取消会先询问是否放弃。
 - 在支持 WebView 历史导航的管理器中，系统返回键和侧滑返回会优先关闭弹窗，再逐级返回。保存成功会回到首页，首页返回可退出 WebUI。
 - 「添加应用」可按名称或包名搜索当前用户的已安装应用，也可输入包名。需要至少一个有效覆盖项才会产生实际效果。删除配置不会卸载应用。
 - 「公共配置」管理顶层带锚点的字符串键值表。应用中选择公共引用后可单独覆盖某个键。修改公共表会影响所有引用方。整套模板、多来源合并以及删除公共块请使用 YAML 编辑器。可视化编辑会重新排版 YAML，建议复杂配置先自行留存副本。
@@ -43,7 +43,7 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-## 进程级 CSC 和属性覆盖
+## 进程级 CSC、FloatingFeature 和属性覆盖
 
 随包默认配置见 [config.yml](config.yml)，安装和迁移逻辑见 [customize.sh](customize.sh)。
 
@@ -58,6 +58,8 @@ spoof:
     process: [com.example.app, "com.example.app:remote"]
     csc_features:
       CscFeature_Calendar_EnableLocalHolidayDisplay: "CHINA"
+    floating_features:
+      SEC_FLOATING_FEATURE_CONTEXTSERVICE_ENABLE_SURVEY_MODE: "false"
     properties:
       example.property: "example value"
     build:
@@ -70,12 +72,12 @@ spoof:
 - 开启后，省略 `process` 时匹配该包的所有普通应用进程，也可逐个列出完整进程名。显式空列表 `process: []` 仍会跳过该包。
 - 配置 `csc_features` 后，模块基于当前原厂表生成完整的 CSC 文件，三星原生 `SemCscFeature` 加载并解析整张表。
 - `properties` 和 `build` 均为可选映射，可独立使用。前者覆盖经过 `SystemProperties.native_get(String, String)` 的精确键，后者设置 `android.os.Build` 的指定静态字符串字段。
-- `properties`、`build`、`csc_features` 的键和值都必须是 YAML 字符串。`CHC` 这样的普通文本可以直接写。表示布尔值、数字或空值的文本要加引号，例如 `"true"`、`"123"`、`"0x10"`、`"null"` 或 `"~"`。空字符串写成 `""`，空映射写成 `{}`。升级旧配置时也要检查这些字段，类型错误会导致整份配置加载失败。
+- `properties`、`build`、`csc_features`、`floating_features` 的键和值都必须是 YAML 字符串。`CHC` 这样的普通文本可以直接写。表示布尔值、数字或空值的文本要加引号，例如 `"true"`、`"123"`、`"0x10"`、`"null"` 或 `"~"`。空字符串写成 `""`，空映射写成 `{}`。升级旧配置时也要检查这些字段，类型错误会导致整份配置加载失败。
 - `mdc.system.path` 由模块在成功生成 CSC 表后覆盖。启用 CSC 时，同一条配置也须保留 `mdc.unified` 和 `mdc.omc.update_version` 的原值。`ro.csc.country_code` 和 `ro.csc.countryiso_code` 可与 CSC 覆盖同时配置。
 
 ### 复用应用配置
 
-用 `&名称` 定义公共配置，用 `*名称` 引用整块内容。需要增补或覆盖个别键时，在应用配置或它的 `properties`、`build`、`csc_features` 中写 `<<: *名称`。
+用 `&名称` 定义公共配置，用 `*名称` 引用整块内容。需要增补或覆盖个别键时，在应用配置或它的 `properties`、`build`、`csc_features`、`floating_features` 中写 `<<: *名称`。
 
 ```yaml
 chc_properties: &chc
@@ -98,6 +100,12 @@ spoof:
 合并只作用于当前层，本层显式填写的键优先。例子中日历定义了自己的 `properties`，因此在这一层再次引用 `*chc` 来保留两个国家属性。多个来源可以写成 `<<: [*a, *b]`，同名键优先取靠前的来源。
 
 合并来源须为映射。如果公共块 `b` 自身通过 `<<: *a` 继承，再写 `<<: *b` 时，当前版本的 `serde_yaml` 可能漏掉 `a` 中的键。请把 `a`、`b` 定义成独立映射，在使用处写 `<<: [*b, *a]`。
+
+### FloatingFeature 覆盖
+
+`floating_features` 可独立使用。省略或填写 `{}` 时不访问三星单例。命中进程完成 specialize 后，模块在刷新 CSC 前通过 JNI 向 `SemFloatingFeature.getInstance().mFeatureList` 写入指定键，保留其他原值。三星原生 getter 负责解析布尔、整数和字符串。系统 XML 不变。已在 Zygote 或覆盖前缓存到其他类的值不会更新，直接读取 XML 的代码也不受影响。
+
+真机验证时分别在目标进程和对照进程查询原有键、新增键和未配置键。单独启用和搭配 CSC、系统属性、Build 各测一次，再关闭配置并冷启动检查原值。
 
 ### 自动生成 CSC 表
 

@@ -14,6 +14,8 @@ pub struct AppConfig {
     pub process: Option<Vec<String>>,
     pub csc_features: Option<BTreeMap<String, String>>,
     #[serde(default)]
+    pub floating_features: HashMap<String, String>,
+    #[serde(default)]
     pub properties: HashMap<String, String>,
     #[serde(default)]
     pub build: HashMap<String, String>,
@@ -129,6 +131,7 @@ spoof:
       local: local
     build: {<<: [*first, *second]}
     csc_features: {<<: [*first, *second]}
+    floating_features: {<<: [*first, *second]}
 "#;
         let config = Config::parse(yaml.as_bytes()).unwrap();
         let app = &config.spoof["app"];
@@ -144,8 +147,28 @@ spoof:
         ] {
             assert_eq!(app.properties[key], value);
             assert_eq!(app.build[key], value);
+            assert_eq!(app.floating_features[key], value);
             assert_eq!(app.csc_features.as_ref().unwrap()[key], value);
         }
+    }
+
+    #[test]
+    fn floating_features_only_follow_process_selection() {
+        let yaml = br#"spoof:
+  app:
+    process: ["app:remote"]
+    floating_features: {flag: "true", count: "42"}
+  disabled:
+    enabled: false
+    floating_features: {flag: "true"}
+"#;
+        let config = || Config::parse(yaml).unwrap();
+        assert!(config().select("app", "app").is_none());
+        assert!(config().select("disabled", "disabled").is_none());
+        let app = config().select("app", "app:remote").unwrap();
+        assert_eq!(app.floating_features["flag"], "true");
+        assert_eq!(app.floating_features["count"], "42");
+        assert!(app.properties.is_empty() && app.csc_features.is_none());
     }
 
     #[test]
@@ -171,8 +194,10 @@ spoof:
     #[test]
     fn string_fields_reject_non_string_yaml_values() {
         for value in ["true", "123", "0x10", "null", "~", ""] {
-            let yaml = format!("spoof:\n  app:\n    properties:\n      example: {value}\n");
-            assert!(Config::parse(yaml.as_bytes()).is_err(), "{yaml}");
+            for field in ["properties", "floating_features"] {
+                let yaml = format!("spoof:\n  app:\n    {field}:\n      example: {value}\n");
+                assert!(Config::parse(yaml.as_bytes()).is_err(), "{yaml}");
+            }
         }
     }
 

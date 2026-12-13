@@ -126,6 +126,10 @@ try {
   await p.locator("select").first().selectOption("chc");
   await click("覆盖");
   await p.getByLabel("属性值").first().fill("test");
+  const floating = p.locator("h2:has-text('floating_features') + section");
+  await floating.getByText("添加键值对").click();
+  await floating.getByLabel("属性名").fill("SEC_FLOATING_FEATURE_TEST");
+  await floating.getByLabel("属性值").fill("true");
   await checkWidth();
   if (process.env.SHOTS)
     await p.screenshot({ path: process.env.SHOTS + "/detail.png" });
@@ -136,6 +140,11 @@ try {
       "ro.csc.country_code"
     ],
     "test",
+  );
+  assert.equal(
+    parse(live).spoof["com.test.example"].floating_features
+      .SEC_FLOATING_FEATURE_TEST,
+    "true",
   );
   await click("强制停止 (1)");
   await click("强制停止");

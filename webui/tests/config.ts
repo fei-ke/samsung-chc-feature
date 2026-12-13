@@ -30,6 +30,7 @@ test("override one shared value and update the rest", () => {
     properties: { ref: "chc", rows: [["ro.csc.sales_code", "123"]] },
     build: { ref: "", rows: [["MODEL", "false"]] },
     csc_features: section(m, id, "csc_features"),
+    floating_features: { ref: "chc", rows: [["flag", "true"]] },
   });
   const out = serialize(m);
   assert.match(out, /<<: \*chc/);
@@ -45,6 +46,8 @@ test("override one shared value and update the rest", () => {
   assert.equal(app.properties!.test, "true");
   assert.equal(app.properties!["ro.csc.sales_code"], "123");
   assert.equal(app.build!.MODEL, "false");
+  assert.equal(app.floating_features!.flag, "true");
+  assert.equal(app.floating_features!.test, "true");
 });
 test("direct app aliases stay linked", () => {
   const m = parse(
@@ -63,6 +66,7 @@ test("new shared block, custom processes and deletion", () => {
   editApp(n, id, true, "", [], {
     properties: { ref: "base", rows: [] },
     build: { ref: "", rows: [] },
+    floating_features: { ref: "", rows: [] },
     csc_features: { ref: "", rows: [] },
   });
   const x = parse(serialize(n));
@@ -76,6 +80,7 @@ test("reject invalid or oversized input", () => {
   for (const value of [
     'enabled: "false"',
     "properties: {prop: true}",
+    "floating_features: {flag: false}",
     "process: app",
     "properties: {mdc.system.path: bad}",
   ])
@@ -90,6 +95,7 @@ test("avoid replacing aliases from multi-source merges", () => {
       editApp(m, "app", true, "", null, {
         properties: { ref: "", rows: [] },
         build: { ref: "", rows: [] },
+        floating_features: { ref: "", rows: [] },
         csc_features: { ref: "", rows: [] },
       }),
     /多来源/,

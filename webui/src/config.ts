@@ -2,6 +2,7 @@ import { isAlias, isMap, parseDocument, YAMLMap, visit } from "yaml";
 export const fields = {
   properties: "系统属性",
   csc_features: "CSC 特性",
+  floating_features: "FloatingFeature 特性",
   build: "Build 属性",
 };
 export type Field = keyof typeof fields;

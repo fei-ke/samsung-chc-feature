@@ -2,6 +2,7 @@ mod config;
 mod config_companion;
 mod csc;
 mod csc_decoder;
+mod floating_feature;
 mod generated_csc;
 mod hook;
 
@@ -61,6 +62,7 @@ impl ZygiskModule for SamsungCscModule {
         mut env: JNIEnv<'a>,
         _args: &'a <V4 as ZygiskRaw<'_>>::AppSpecializeArgs,
     ) {
+        floating_feature::apply(&mut env);
         if hook::activate_csc() {
             hook::reload_samsung_csc(&mut env);
         }
@@ -140,7 +142,8 @@ fn configure(
     } else {
         log::info!("No SystemProperties hook needed for {package} ({process})");
     }
-    hooked
+    let pending_floating = floating_feature::prepare(app.floating_features);
+    hooked || pending_floating
 }
 
 register_module!(SamsungCscModule);
