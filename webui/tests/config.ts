@@ -120,8 +120,13 @@ test("CSC preserves explicit mdc properties and string values", () => {
 });
 
 test("global changes preserve shared anchors and per-app overrides", () => {
-  const m = parse(source);
-  assert.equal(m.global, undefined);
+  const m = parse(`base: &chc
+  ro.csc.countryiso_code: CN
+  ro.csc.sales_code: CHC
+spoof:
+  ${id}:
+    properties: *chc
+`);
   editGlobal(m, true, {
     properties: { ref: "chc", rows: [["ro.csc.sales_code", "TEST"]] },
     floating_features: {

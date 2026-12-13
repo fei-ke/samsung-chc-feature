@@ -55,6 +55,12 @@ chc_properties: &chc
   ro.csc.countryiso_code: CN
   ro.csc.sales_code: CHC
 
+global:
+  properties:
+    ro.otch.support.entrance: "true"
+  floating_features:
+    SEC_FLOATING_FEATURE_COMMON_SUPPORT_BIXBY_TOUCH: "TRUE"
+
 spoof:
   com.sec.android.daemonapp:
     description: 国行区域属性

@@ -168,18 +168,27 @@ try {
   const openGlobal = () => p.getByRole("button", { name: /全局配置/ }).click();
   await openGlobal();
   const globalSwitch = p.getByRole("switch", { name: "启用全局覆盖" });
-  assert.equal(await globalSwitch.getAttribute("aria-checked"), "false");
+  const initialGlobal = parse(live, { merge: true }).global;
+  const initiallyEnabled = !!initialGlobal && initialGlobal.enabled !== false;
+  assert.equal(
+    await globalSwitch.getAttribute("aria-checked"),
+    String(initiallyEnabled),
+  );
   assert.equal(await p.getByText(/强制停止|Build 属性|进程范围/).count(), 0);
-  await globalSwitch.click();
+  if (!initiallyEnabled) await globalSwitch.click();
   await p.locator("select").first().selectOption("chc");
   await floating.getByText("添加键值对").click();
-  await floating.getByLabel("属性名").fill("SEC_FLOATING_FEATURE_TEST");
-  await floating.getByLabel("属性值").fill("TRUE");
+  await floating.getByLabel("属性名").last().fill("SEC_FLOATING_FEATURE_TEST");
+  await floating.getByLabel("属性值").last().fill("TRUE");
   await checkWidth();
   await click("保存");
   await home();
   await p.getByText("配置已修改，请重启手机生效", { exact: true }).waitFor();
   assert.equal(parse(live).global.enabled, true);
+  assert.deepEqual(parse(live, { merge: true }).global.floating_features, {
+    ...initialGlobal?.floating_features,
+    SEC_FLOATING_FEATURE_TEST: "TRUE",
+  });
   assert.equal(
     parse(live).global.floating_features.SEC_FLOATING_FEATURE_TEST,
     "TRUE",
