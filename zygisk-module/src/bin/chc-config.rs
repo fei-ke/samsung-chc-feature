@@ -1,7 +1,9 @@
-// Only called by the local WebUI. No daemon and no caller-supplied paths.
+// WebUI and boot helper use fixed paths only.
 #[path = "../config.rs"]
 #[allow(dead_code)]
 mod config;
+#[path = "../global/mod.rs"]
+mod global;
 
 use config::{Config, MAX_CONFIG};
 use std::{
@@ -88,6 +90,7 @@ fn main() -> Result<()> {
     let dir = Path::new("/data/adb/samsung-chc-feature");
     let mut args = env::args().skip(1);
     match args.next().as_deref() {
+        Some("apply-global") => global::apply(dir)?,
         Some("read") => io::stdout().write_all(&read(&dir.join(LIVE))?)?,
         Some("backup") => io::stdout().write_all(&read(&dir.join(BACKUP))?)?,
         Some("save") => {

@@ -165,6 +165,41 @@ try {
   assert.equal(await p.getByLabel("仅主进程").isChecked(), true);
   await systemBack();
   await home();
+  const openGlobal = () => p.getByRole("button", { name: /全局配置/ }).click();
+  await openGlobal();
+  const globalSwitch = p.getByRole("switch", { name: "启用全局覆盖" });
+  assert.equal(await globalSwitch.getAttribute("aria-checked"), "false");
+  assert.equal(await p.getByText(/强制停止|Build 属性|进程范围/).count(), 0);
+  await globalSwitch.click();
+  await p.locator("select").first().selectOption("chc");
+  await floating.getByText("添加键值对").click();
+  await floating.getByLabel("属性名").fill("SEC_FLOATING_FEATURE_TEST");
+  await floating.getByLabel("属性值").fill("TRUE");
+  await checkWidth();
+  await click("保存");
+  await home();
+  await p.getByText("配置已修改，请重启手机生效", { exact: true }).waitFor();
+  assert.equal(parse(live).global.enabled, true);
+  assert.equal(
+    parse(live).global.floating_features.SEC_FLOATING_FEATURE_TEST,
+    "TRUE",
+  );
+  assert.equal(await p.getByText(/强制停止/).count(), 0);
+  await openGlobal();
+  await globalSwitch.click();
+  await systemBack();
+  await click("放弃修改");
+  await home();
+  await openGlobal();
+  assert.equal(await globalSwitch.getAttribute("aria-checked"), "true");
+  await globalSwitch.click();
+  await click("保存");
+  await home();
+  assert.equal(parse(live).global.enabled, false);
+  assert.equal(
+    parse(live).global.floating_features.SEC_FLOATING_FEATURE_TEST,
+    "TRUE",
+  );
   await p.emulateMedia({ colorScheme: "dark" });
   await click("公共配置");
   await p.getByText("chc_properties", { exact: false }).click();

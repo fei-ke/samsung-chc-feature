@@ -1,4 +1,14 @@
 # 样例:
+# 全局覆盖在开机时应用，修改或停用后需重启手机。默认不启用。
+# global:
+#   enabled: true
+#   properties:
+#     ro.otch.support.entrance: "true"
+#   floating_features:
+#     SEC_FLOATING_FEATURE_COMMON_SUPPORT_BIXBY_TOUCH: "TRUE"
+#   csc_features:
+#     CscFeature_Calendar_EnableLocalHolidayDisplay: "CHINA"
+#
 # spoof:
 #   com.example.app:
 #     enabled: true # 默认开启，改为 false 可禁用该应用所有进程的 Hook

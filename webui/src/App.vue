@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   Braces,
   Layers,
+  Globe,
   History,
   Search,
   RefreshCw,
@@ -24,6 +25,8 @@ import {
   section,
   fields,
   editApp,
+  editGlobal,
+  globalFields,
   editShared,
   setEnabled,
   validPackage,
@@ -37,6 +40,7 @@ const version = __VERSION__;
 const titles = {
   home: "三星国行特性",
   app: "应用配置",
+  global: "全局配置",
   picker: "添加应用",
   shared: "公共配置",
   group: "编辑公共配置",
@@ -98,8 +102,10 @@ const filtered = computed(() =>
 const manual = computed(() => query.value.trim());
 const changed = ref<string[]>([]);
 const restartRequired = ref(false);
+const globalChanged = ref(false);
 function snapshot(current: Page) {
   switch (current) {
+    case "global":
     case "app":
       return JSON.stringify([
         enabled.value,
@@ -176,6 +182,13 @@ function openApp(pkg: string) {
     sections.value[key] = section(m, pkg, key);
   go("app");
 }
+function openGlobal() {
+  const m = model.value!;
+  enabled.value = m.global ? m.global.enabled !== false : false;
+  for (const key of Object.keys(globalFields) as Field[])
+    sections.value[key] = section(m, null, key);
+  go("global");
+}
 function openGroup(s?: Shared) {
   group.value = s;
   groupName.value = s?.name ?? "";
@@ -197,6 +210,8 @@ function commit(change?: (m: Model) => void) {
       next = serialize(m);
     }
     const updated = parse(next);
+    const affectsGlobal =
+      JSON.stringify(model.value?.global) !== JSON.stringify(updated.global);
     const before = model.value?.apps ?? {};
     const ids = new Set([...Object.keys(before), ...Object.keys(updated.apps)]);
     const affected = [...ids].filter(
@@ -208,6 +223,7 @@ function commit(change?: (m: Model) => void) {
     source.value = next;
     model.value = updated;
     await reset();
+    if (affectsGlobal) globalChanged.value = true;
     if (affected.includes("android")) restartRequired.value = true;
     changed.value = [
       ...new Set([
@@ -220,7 +236,9 @@ function commit(change?: (m: Model) => void) {
 }
 function submit() {
   commit((m) => {
-    if (page.value === "group") {
+    if (page.value === "global") {
+      editGlobal(m, enabled.value, sections.value);
+    } else if (page.value === "group") {
       editShared(
         m,
         group.value?.key ?? groupName.value,
@@ -303,6 +321,23 @@ function inherited(name: string) {
     <fieldset :disabled="busy || moving || !!dialog">
       <template v-if="page === 'home'">
         <template v-if="model">
+          <section>
+            <button class="line" @click="openGlobal">
+              <Globe />
+              <span class="grow"
+                >全局配置<small>{{
+                  globalChanged
+                    ? "配置已修改，请重启手机生效"
+                    : "影响所有应用和系统框架"
+                }}</small></span
+              >
+              <small>{{
+                model.global && model.global.enabled !== false
+                  ? "已启用"
+                  : "已关闭"
+              }}</small><ChevronRight />
+            </button>
+          </section>
           <div v-if="restartRequired" class="panel prompt">
             Android 系统框架配置已修改，请重启手机生效。
           </div>
@@ -366,7 +401,7 @@ function inherited(name: string) {
             </button>
           </section>
           <p class="hint">
-            <Info :size="16" />开关只控制目标进程的
+            <Info :size="16" />应用开关只控制目标进程的
             Hook。网络定位服务和相册插件由模块统一挂载。
           </p>
         </template>
@@ -406,7 +441,10 @@ function inherited(name: string) {
           </button>
         </section>
       </template>
-      <template v-if="page === 'app'">
+      <template v-if="page === 'app' || page === 'global'">
+        <p v-if="page === 'global'">
+          全局配置在开机时应用，保存后需重启手机。错误配置可能导致系统无法正常启动。
+        </p>
         <section>
           <button
             class="line"
@@ -414,40 +452,49 @@ function inherited(name: string) {
             :aria-checked="enabled"
             @click="enabled = !enabled"
           >
-            <span class="grow">启用 Hook</span><span class="switch" />
+            <span class="grow">{{
+              page === "global" ? "启用全局覆盖" : "启用 Hook"
+            }}</span><span class="switch" />
           </button>
-          <label class="line"
+          <label v-if="page === 'app'" class="line"
             >用途<input
               class="grow"
               v-model="desc"
               placeholder="选填，例如中国节假日"
           /></label>
         </section>
-        <p v-if="id === 'android'">
-          仅作用于
-          system_server，修改后需重启手机。错误配置可能导致系统无法正常启动。
-        </p>
-        <h2>进程范围</h2>
-        <section>
-          <label
-            v-for="(text, key) in {
-              all: '所有进程',
-              main: '仅主进程',
-              custom: '自定义进程',
-            }"
-            :key="key"
-            class="line"
-            ><input type="radio" v-model="mode" :value="key" />{{ text }}</label
-          >
-          <div class="line" v-if="mode === 'custom'">
-            <textarea
-              v-model="processes"
-              rows="3"
-              placeholder="每行一个完整进程名，留空将跳过所有进程"
-            />
-          </div>
-        </section>
-        <template v-for="(title, key) in fields" :key="key">
+        <template v-if="page === 'app'">
+          <p v-if="id === 'android'">
+            仅作用于
+            system_server，修改后需重启手机。错误配置可能导致系统无法正常启动。
+          </p>
+          <h2>进程范围</h2>
+          <section>
+            <label
+              v-for="(text, key) in {
+                all: '所有进程',
+                main: '仅主进程',
+                custom: '自定义进程',
+              }"
+              :key="key"
+              class="line"
+              ><input type="radio" v-model="mode" :value="key" />{{
+                text
+              }}</label
+            >
+            <div class="line" v-if="mode === 'custom'">
+              <textarea
+                v-model="processes"
+                rows="3"
+                placeholder="每行一个完整进程名，留空将跳过所有进程"
+              />
+            </div>
+          </section>
+        </template>
+        <template
+          v-for="(title, key) in page === 'global' ? globalFields : fields"
+          :key="key"
+        >
           <h2>
             {{ title }} <small>{{ key }}</small>
           </h2>
@@ -484,7 +531,10 @@ function inherited(name: string) {
             <Rows :rows="sections[key].rows" />
           </section>
         </template>
-        <section class="actions" v-if="Object.hasOwn(model!.apps, id)">
+        <section
+          class="actions"
+          v-if="page === 'app' && Object.hasOwn(model!.apps, id)"
+        >
           <button v-if="id !== 'android'" class="line" @click="stop([id])">
             <OctagonPause />强制停止应用
           </button>
@@ -547,7 +597,9 @@ function inherited(name: string) {
           aria-label="YAML 配置"
         />
       </template>
-      <footer v-if="['yaml', 'backup', 'app', 'group'].includes(page)">
+      <footer
+        v-if="['yaml', 'backup', 'app', 'group', 'global'].includes(page)"
+      >
         <button @click="back">取消</button>
         <button
           class="primary"

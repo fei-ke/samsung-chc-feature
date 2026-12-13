@@ -21,3 +21,4 @@ if [ ! -f "$config_file" ]; then
   rm -f "$temp_file"
 fi
 set_perm "$MODPATH/chc-config" 0 0 0755
+set_perm "$MODPATH/post-fs-data.sh" 0 0 0755

@@ -7,6 +7,7 @@ import {
   section,
   setEnabled,
   editApp,
+  editGlobal,
   editShared,
   checkSize,
 } from "../src/config";
@@ -116,4 +117,37 @@ test("CSC preserves explicit mdc properties and string values", () => {
   assert.equal(app.properties!["mdc.unified"], "true");
   assert.equal(app.properties!["mdc.omc.update_version"], "1");
   assert.equal(app.csc_features!.CscFeature_Test, "false");
+});
+
+test("global changes preserve shared anchors and per-app overrides", () => {
+  const m = parse(source);
+  assert.equal(m.global, undefined);
+  editGlobal(m, true, {
+    properties: { ref: "chc", rows: [["ro.csc.sales_code", "TEST"]] },
+    floating_features: {
+      ref: "",
+      rows: [["SEC_FLOATING_FEATURE_TEST", "TRUE"]],
+    },
+    csc_features: { ref: "", rows: [["CscFeature_Test", "001"]] },
+    build: { ref: "", rows: [] },
+  });
+  const n = parse(serialize(m));
+  assert.equal(n.global?.properties?.["ro.csc.sales_code"], "TEST");
+  assert.equal(n.global?.properties?.["ro.csc.countryiso_code"], "CN");
+  assert.equal(n.global?.csc_features?.CscFeature_Test, "001");
+  assert.equal(n.global?.floating_features?.SEC_FLOATING_FEATURE_TEST, "TRUE");
+  assert.equal(section(n, null, "properties").ref, "chc");
+  assert.deepEqual(n.apps, m.apps);
+  assert.equal(n.apps[id].properties?.["ro.csc.sales_code"], "CHC");
+});
+test("global rejects unsupported fields and invalid keys", () => {
+  for (const item of [
+    "enabled: 1",
+    "build: {}",
+    "process: []",
+    "properties: {--file: x}",
+    "csc_features: {x: yes}",
+    "floating_features: {SEC_FLOATING_FEATURE_TEST: true}",
+  ])
+    assert.throws(() => parse("global: {" + item + "}\nspoof: {}"));
 });

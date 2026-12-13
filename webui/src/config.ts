@@ -1,8 +1,11 @@
 import { isAlias, isMap, parseDocument, YAMLMap, visit } from "yaml";
-export const fields = {
+export const globalFields = {
   properties: "系统属性",
   csc_features: "CSC 特性",
   floating_features: "FloatingFeature 特性",
+};
+export const fields = {
+  ...globalFields,
   build: "Build 属性",
 };
 export type Field = keyof typeof fields;
@@ -60,36 +63,78 @@ export function parse(text: string) {
         );
     }
   }
+  const global = data.global as App | undefined;
+  if (global !== undefined) {
+    if (!mapping(global)) throw Error("global 应为全局配置映射");
+    for (const [key, table] of Object.entries(global)) {
+      if (key === "enabled") {
+        if (typeof table !== "boolean")
+          throw Error("global.enabled 必须为布尔值");
+        continue;
+      }
+      if (!Object.hasOwn(globalFields, key))
+        throw Error("全局配置不支持 " + key);
+      if (!strings(table)) throw Error("global." + key + " 键值须为字符串");
+      for (const [name, value] of Object.entries(table)) {
+        if (key === "properties") {
+          if (
+            !/^[a-zA-Z0-9_:@][a-zA-Z0-9_.:@-]*$/.test(name) ||
+            name.endsWith(".") ||
+            name.includes("..") ||
+            value.includes("\0")
+          )
+            throw Error("无效的全局系统属性 " + name);
+        } else {
+          const pattern =
+            key === "csc_features"
+              ? /^CscFeature_[a-zA-Z0-9_]+$/
+              : /^SEC_FLOATING_FEATURE_[a-zA-Z0-9_]+$/;
+          if (!pattern.test(name) || /[\x00-\x08\x0B\x0C\x0E-\x1F]/.test(value))
+            throw Error("无效的全局特性键或值 " + name);
+        }
+      }
+    }
+  }
   const shared: Shared[] = [];
   for (const key of Object.keys(data)) {
     const node = doc.get(key);
-    if (key !== "spoof" && isMap(node) && node.anchor && strings(data[key]))
+    if (
+      key !== "spoof" &&
+      key !== "global" &&
+      isMap(node) &&
+      node.anchor &&
+      strings(data[key])
+    )
       shared.push({ name: node.anchor, key, values: data[key] });
   }
-  return { doc, apps, shared };
+  return { doc, apps, shared, global };
 }
 export type Model = ReturnType<typeof parse>;
-export function section(m: Model, id: string, key: Field): Section {
-  const node = m.doc.getIn(["spoof", id, key]);
+const pathFor = (id: string | null) =>
+  id === null ? ["global"] : ["spoof", id];
+export function section(m: Model, id: string | null, key: Field): Section {
+  const node = m.doc.getIn([...pathFor(id), key]);
   const alias = isMap(node) ? node.get("<<") : node;
   const ref =
     isAlias(alias) && m.shared.some((s) => s.name === alias.source)
       ? alias.source
       : "";
-  const entries = Object.entries(m.apps[id]?.[key] ?? {});
+  const entries = Object.entries(
+    (id === null ? m.global : m.apps[id])?.[key] ?? {},
+  );
   return {
     ref,
     rows: ref ? entries.filter(([k]) => isMap(node) && node.has(k)) : entries,
   };
 }
-function writable(m: Model, id: string) {
-  const path = ["spoof", id];
+function writable(m: Model, id: string | null) {
+  const path = pathFor(id);
   const node = m.doc.getIn(path);
   if (isAlias(node)) m.doc.setIn(path, m.doc.createNode({ "<<": node }));
   else if (isMap(node) && node.anchor)
-    throw Error("此应用本身是公共锚点，请在 YAML 中编辑");
+    throw Error("此配置本身是公共锚点，请在 YAML 中编辑");
   else if (!node) m.doc.setIn(path, m.doc.createNode({}));
-  else if (!isMap(node)) throw Error("请在 YAML 中编辑此应用");
+  else if (!isMap(node)) throw Error("请在 YAML 中编辑此配置");
   return m.doc.getIn(path) as YAMLMap;
 }
 export function setEnabled(m: Model, id: string, on: boolean) {
@@ -127,7 +172,12 @@ export function editShared(
         if ("anchor" in node && node.anchor === name) duplicate = true;
       },
     });
-    if (!/^[A-Za-z_][\w-]*$/.test(name) || m.doc.has(key) || duplicate)
+    if (
+      !/^[A-Za-z_][\w-]*$/.test(name) ||
+      key === "global" ||
+      m.doc.has(key) ||
+      duplicate
+    )
       throw Error("请使用唯一的英文名称");
     const node = new YAMLMap();
     syncMap(node, rows);
@@ -158,7 +208,26 @@ export function editApp(
     if (process === null && !app.has("<<")) app.delete("process");
     else app.set("process", m.doc.createNode(process));
   }
-  for (const key of Object.keys(fields) as Field[]) {
+  editSections(m, id, app, sections);
+}
+export function editGlobal(
+  m: Model,
+  enabled: boolean,
+  sections: Record<Field, Section>,
+) {
+  const node = writable(m, null);
+  node.set("enabled", enabled);
+  editSections(m, null, node, sections);
+}
+function editSections(
+  m: Model,
+  id: string | null,
+  app: YAMLMap,
+  sections: Record<Field, Section>,
+) {
+  for (const key of Object.keys(
+    id === null ? globalFields : fields,
+  ) as Field[]) {
     const data = sections[key];
     if (JSON.stringify(section(m, id, key)) === JSON.stringify(data)) continue;
     const prev = app.get(key);

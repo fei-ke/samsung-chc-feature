@@ -7,7 +7,57 @@ use serde::Deserialize;
 
 #[derive(Deserialize)]
 pub struct Config {
+    pub global: Option<GlobalConfig>,
     pub spoof: HashMap<String, AppConfig>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GlobalConfig {
+    #[allow(dead_code)] // Only the boot helper applies global overrides.
+    #[serde(default = "default_enabled")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub properties: HashMap<String, String>,
+    #[serde(default)]
+    pub floating_features: HashMap<String, String>,
+    #[serde(default)]
+    pub csc_features: HashMap<String, String>,
+}
+
+impl GlobalConfig {
+    fn validate(&self) -> Result<(), String> {
+        for (map, prefix) in [
+            (&self.csc_features, "CscFeature_"),
+            (&self.floating_features, "SEC_FLOATING_FEATURE_"),
+        ] {
+            for (key, value) in map {
+                if !key.starts_with(prefix)
+                    || key.len() == prefix.len()
+                    || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                    || value
+                        .chars()
+                        .any(|c| c < ' ' && !matches!(c, '\r' | '\n' | '\t'))
+                {
+                    return Err(format!("无效的全局特性键或值：{key}"));
+                }
+            }
+        }
+        for (key, value) in &self.properties {
+            if key.is_empty()
+                || key.starts_with(['-', '.'])
+                || key.ends_with('.')
+                || key.contains("..")
+                || !key
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._-:@".contains(&b))
+                || value.contains('\0')
+            {
+                return Err(format!("无效的全局系统属性：{key}"));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Deserialize)]
@@ -64,7 +114,13 @@ impl Config {
     pub fn parse(data: &[u8]) -> serde_yaml::Result<Self> {
         let mut yaml: serde_yaml::Value = serde_yaml::from_slice(data)?;
         yaml.apply_merge()?;
-        serde_yaml::from_value(yaml)
+        let config: Self = serde_yaml::from_value(yaml)?;
+        if let Some(global) = &config.global {
+            global
+                .validate()
+                .map_err(<serde_yaml::Error as serde::de::Error>::custom)?;
+        }
+        Ok(config)
     }
 
     pub fn select(mut self, package: &str, process: &str) -> Option<AppConfig> {
@@ -86,6 +142,43 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::{Config, Path, Target};
+
+    #[test]
+    fn global_is_optional_and_independent_of_process_selection() {
+        assert!(Config::parse(b"spoof: {}").unwrap().global.is_none());
+        let yaml = br#"base: &base {ro.test: "true"}
+global:
+  enabled: false
+  properties: *base
+  csc_features: {CscFeature_Test: "42"}
+  floating_features: {SEC_FLOATING_FEATURE_TEST: "TRUE"}
+spoof:
+  app:
+    properties: {<<: *base, ro.test: "false"}"#;
+        let cfg = Config::parse(yaml).unwrap();
+        let g = cfg.global.as_ref().unwrap();
+        assert!(!g.enabled);
+        assert_eq!(g.properties["ro.test"], "true");
+        assert_eq!(g.csc_features["CscFeature_Test"], "42");
+        assert_eq!(g.floating_features["SEC_FLOATING_FEATURE_TEST"], "TRUE");
+        assert_eq!(
+            cfg.select("app", "app").unwrap().properties["ro.test"],
+            "false"
+        );
+        for invalid in [
+            "enabled: 1",
+            "build: {}",
+            "process: []",
+            "properties: {--file: x}",
+            "csc_features: {x: test}",
+            "floating_features: {SEC_FLOATING_FEATURE_TEST: true}",
+        ] {
+            assert!(
+                Config::parse(format!("global: {{{invalid}}}\nspoof: {{}}").as_bytes()).is_err(),
+                "{invalid}"
+            );
+        }
+    }
 
     #[test]
     fn csc_accepts_explicit_mdc_properties() {

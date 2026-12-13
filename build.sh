@@ -64,7 +64,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
-zip -q -r -X -y "$archive" module.prop customize.sh config.yml system -x \
+zip -q -r -X -y "$archive" module.prop customize.sh post-fs-data.sh config.yml system -x \
   '.DS_Store' '*/.DS_Store' '._*' '*/._*' '__MACOSX/*' \
   '*/oat/' '*/oat/*' '*.odex' '*.vdex'
 mkdir "$staging/zygisk"

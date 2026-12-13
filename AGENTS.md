@@ -43,6 +43,32 @@ npx playwright install chromium
 npm run test:browser
 ```
 
+## 全局覆盖
+
+可选的顶层 `global` 与 `spoof` 并列，共用同一份 YAML、公共引用和字符串规则。只配置全局时保留 `spoof: {}`。省略 `global` 或设为 `enabled: false` 不应用全局覆盖。手写 `global` 时省略 `enabled` 默认开启，WebUI 新建时开关默认关闭。全局不支持 Build 或进程筛选。修改后重启手机。
+
+```yaml
+global:
+  enabled: true
+  properties:
+    ro.otch.support.entrance: "true"
+  floating_features:
+    SEC_FLOATING_FEATURE_COMMON_SUPPORT_BIXBY_TOUCH: "TRUE"
+  csc_features:
+    CscFeature_Calendar_EnableLocalHolidayDisplay: "CHINA"
+spoof: {}
+```
+
+`post-fs-data.sh` 先清理上次生成的两份文件，再调用 `chc-config apply-global`。启动日志标签为 `SamsungChcGlobal`。在 Zygote 预加载前处理以下配置，不依赖 Zygisk。
+
+- `floating_features` 读取 `/system/etc/floating_feature.xml`，合并后写入模块的 `system/etc/floating_feature.xml`，由模块管理器挂载。KernelSU 需要可用的挂载元模块。
+- `csc_features` 读取当前 `mdc.system.path` 下的 `cscfeature.xml`，支持三星编码和 UTF-8 XML，解码合并后通过单文件 bind mount 覆盖原路径。非 Unified 修改默认 FeatureSet，Unified 只修改与当前 `ro.csc.countryiso_code` 匹配的唯一 FeatureSet。缺失或歧义时跳过该文件。
+- `properties` 逐项调用 `resetprop -n` 并回读，不写持久属性存储。文件路径和区域按应用这些属性前的系统值选择。后续其他启动脚本仍可能改写属性。
+
+文件先校验再原子发布，单项失败记录日志，其他类别仍会尝试。全局配置决定开机初始值，进程级配置可覆盖后续查询，无法刷新已缓存的静态常量。不要手工维护模块内的生成文件。
+
+验证时在重启后核对启动日志、PID 1 挂载、属性及普通应用 getter。关闭配置后重启，应恢复原厂值。可将设备文件复制到同一目录，用 `CHC_FIXTURES=/path/to/dir cargo test --locked --manifest-path zygisk-module/Cargo.toml --bin chc-config -- --include-ignored` 测试真实文件合并。
+
 ## 进程级 CSC、FloatingFeature 和属性覆盖
 
 随包默认配置见 [config.yml](config.yml)，安装和迁移逻辑见 [customize.sh](customize.sh)。
@@ -73,7 +99,7 @@ spoof:
 - `csc_features` 和 `floating_features` 可单独或同时配置。省略或填写 `{}` 时跳过对应的表。
 - `properties` 和 `build` 均为可选映射，可独立使用。前者覆盖经过 `SystemProperties.native_get(String, String)` 的精确键，后者设置 `android.os.Build` 的指定静态字符串字段。
 - `properties`、`build`、`csc_features`、`floating_features` 的键和值都必须是 YAML 字符串。`CHC` 这样的普通文本可以直接写。表示布尔值、数字或空值的文本要加引号，例如 `"true"`、`"123"`、`"0x10"`、`"null"` 或 `"~"`。空字符串写成 `""`，空映射写成 `{}`。升级旧配置时也要检查这些字段，类型错误会导致整份配置加载失败。
-- 模块不会自动覆盖 `mdc.system.path`。`properties` 中显式指定的 `mdc.*` 属性按普通属性处理，可能影响三星原厂表的加载或重载。
+- 进程级覆盖不会自动修改 `mdc.system.path`。`properties` 中显式指定的 `mdc.*` 属性按普通属性处理，可能影响三星原厂表的加载或重载。
 
 ### 系统进程
 
@@ -111,7 +137,7 @@ spoof:
 
 目标进程完成 specialize 后，模块依次处理 `SemFloatingFeature` 和 `SemCscFeature`。通过 JNI 取得单例，将指定字符串键值写入各自的 `mFeatureList`，保留未配置键。写入前先调用一次 CSC 原生 getter，让三星自行检查当前版本。写入后用原生 `getString` 逐项回读，日志标签为 `SamsungCscZygisk`。只有配置了系统属性才需要安装 SystemProperties Hook。
 
-模块不生成 CSC 文件，也不清理旧版本遗留文件。字符串原样写入，包含空字符串和首尾空格。三星按 `mdc.omc.update_version` 重载 CSC 时可能清空覆盖，模块不自动补写，冷启动目标进程即可重新应用。其他类已缓存的值及直接读取 XML 的代码不受影响。
+进程级覆盖不生成 CSC 文件，也不清理旧版本的应用私有文件。字符串原样写入，包含空字符串和首尾空格。三星按 `mdc.omc.update_version` 重载 CSC 时可能清空覆盖，模块不自动补写，冷启动目标进程即可重新应用。其他类已缓存的值及直接读取 XML 的代码不受影响。
 
 ### 真机验证
 
