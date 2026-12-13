@@ -61,12 +61,16 @@ const builtins: Record<string, string> = {
   "com.sec.android.gallery3d": "相册",
   "com.samsung.android.service.airviewdictionary": "悬浮翻译",
 };
+const mainProcess = (pkg: string) =>
+  pkg === "android" ? "system_server" : pkg;
 const label = (id: string) =>
-  Object.hasOwn(names.value, id)
-    ? names.value[id]
-    : Object.hasOwn(builtins, id)
-      ? builtins[id]
-      : id;
+  id === "android"
+    ? "Android 系统框架"
+    : Object.hasOwn(names.value, id)
+      ? names.value[id]
+      : Object.hasOwn(builtins, id)
+        ? builtins[id]
+        : id;
 const id = ref(""),
   enabled = ref(true),
   desc = ref(""),
@@ -86,13 +90,14 @@ const filtered = computed(() =>
   installed.value.filter(
     (k) =>
       !Object.hasOwn(model.value!.apps, k) &&
-      (k + " " + label(k))
+      (k + " " + label(k) + " " + mainProcess(k))
         .toLowerCase()
         .includes(query.value.trim().toLowerCase()),
   ),
 );
 const manual = computed(() => query.value.trim());
 const changed = ref<string[]>([]);
+const restartRequired = ref(false);
 function snapshot(current: Page) {
   switch (current) {
     case "app":
@@ -148,7 +153,9 @@ function picker() {
   installed.value = [];
   go("picker");
   task(async () => {
-    installed.value = (await root.packages()).sort();
+    installed.value = [
+      ...new Set(["android", ...(await root.packages())]),
+    ].sort();
     names.value = { ...names.value, ...root.labels(installed.value) };
   });
 }
@@ -161,7 +168,7 @@ function openApp(pkg: string) {
   mode.value =
     a.process == null
       ? "all"
-      : a.process.length === 1 && a.process[0] === pkg
+      : a.process.length === 1 && a.process[0] === mainProcess(pkg)
         ? "main"
         : "custom";
   processes.value = a.process?.join("\n") ?? "";
@@ -201,7 +208,13 @@ function commit(change?: (m: Model) => void) {
     source.value = next;
     model.value = updated;
     await reset();
-    changed.value = [...new Set([...changed.value, ...affected])];
+    if (affected.includes("android")) restartRequired.value = true;
+    changed.value = [
+      ...new Set([
+        ...changed.value,
+        ...affected.filter((k) => k !== "android"),
+      ]),
+    ];
     notice.value = "配置已保存";
   });
 }
@@ -219,7 +232,7 @@ function submit() {
         mode.value === "all"
           ? null
           : mode.value === "main"
-            ? [id.value]
+            ? [mainProcess(id.value)]
             : processes.value
                 .split("\n")
                 .map((s) => s.trim())
@@ -290,6 +303,9 @@ function inherited(name: string) {
     <fieldset :disabled="busy || moving || !!dialog">
       <template v-if="page === 'home'">
         <template v-if="model">
+          <div v-if="restartRequired" class="panel prompt">
+            Android 系统框架配置已修改，请重启手机生效。
+          </div>
           <div v-if="changed.length" class="panel prompt">
             重新打开应用后生效
             <button @click="stop(changed)" class="accent">
@@ -350,7 +366,7 @@ function inherited(name: string) {
             </button>
           </section>
           <p class="hint">
-            <Info :size="16" />开关只控制应用进程的
+            <Info :size="16" />开关只控制目标进程的
             Hook。网络定位服务和相册插件由模块统一挂载。
           </p>
         </template>
@@ -407,6 +423,10 @@ function inherited(name: string) {
               placeholder="选填，例如中国节假日"
           /></label>
         </section>
+        <p v-if="id === 'android'">
+          仅作用于
+          system_server，修改后需重启手机。错误配置可能导致系统无法正常启动。
+        </p>
         <h2>进程范围</h2>
         <section>
           <label
@@ -465,7 +485,7 @@ function inherited(name: string) {
           </section>
         </template>
         <section class="actions" v-if="Object.hasOwn(model!.apps, id)">
-          <button class="line" @click="stop([id])">
+          <button v-if="id !== 'android'" class="line" @click="stop([id])">
             <OctagonPause />强制停止应用
           </button>
           <button class="line danger" @click="remove">

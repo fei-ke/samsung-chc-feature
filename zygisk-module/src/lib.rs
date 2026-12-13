@@ -6,7 +6,8 @@ mod floating_feature;
 mod generated_csc;
 mod hook;
 
-use std::path::{Component, Path};
+use config::Target;
+use std::path::Path;
 
 use android_logger::Config;
 use jni::{objects::JString, sys::jboolean, JNIEnv};
@@ -28,18 +29,12 @@ impl ZygiskModule for SamsungCscModule {
         mut env: JNIEnv<'a>,
         args: &'a mut <V4 as ZygiskRaw<'_>>::AppSpecializeArgs,
     ) {
-        android_logger::init_once(
-            Config::default()
-                .with_max_level(log::LevelFilter::Info)
-                .with_tag("SamsungCscZygisk"),
-        );
-
+        init_logger();
         let Some(process) = read_jstring(&mut env, args.nice_name).filter(|name| !name.is_empty())
         else {
             api.set_option(ZygiskOption::DlCloseModuleLibrary);
             return;
         };
-        let uid = *args.uid;
         // The Zygisk header defines jboolean*, while zygisk-api 0.0.2 declares
         // this slot as Option<&jint>. Read the nullable pointer and its byte.
         let child_zygote = unsafe {
@@ -48,10 +43,11 @@ impl ZygiskModule for SamsungCscModule {
                 .read();
             !flag.is_null() && flag.read() != 0
         };
-        if !(10_000..=19_999).contains(&(uid % 100_000))
-            || child_zygote
-            || !configure(&mut api, &mut env, args.app_data_dir, &process)
-        {
+        let data_dir = read_jstring(&mut env, args.app_data_dir);
+        let target = data_dir
+            .as_deref()
+            .and_then(|dir| Target::app(Path::new(dir), &process));
+        if child_zygote || !target.is_some_and(|target| configure(&mut api, &mut env, target)) {
             api.set_option(ZygiskOption::DlCloseModuleLibrary);
         }
     }
@@ -62,19 +58,43 @@ impl ZygiskModule for SamsungCscModule {
         mut env: JNIEnv<'a>,
         _args: &'a <V4 as ZygiskRaw<'_>>::AppSpecializeArgs,
     ) {
-        floating_feature::apply(&mut env);
-        if hook::activate_csc() {
-            hook::reload_samsung_csc(&mut env);
-        }
+        activate(&mut env);
     }
 
     fn pre_server_specialize<'a>(
         &self,
         mut api: ZygiskApi<'a, V4>,
-        _env: JNIEnv<'a>,
+        mut env: JNIEnv<'a>,
         _args: &'a mut <V4 as ZygiskRaw<'_>>::ServerSpecializeArgs,
     ) {
-        api.set_option(ZygiskOption::DlCloseModuleLibrary);
+        init_logger();
+        if !configure(&mut api, &mut env, Target::server()) {
+            api.set_option(ZygiskOption::DlCloseModuleLibrary);
+        }
+    }
+
+    fn post_server_specialize<'a>(
+        &self,
+        _api: ZygiskApi<'a, V4>,
+        mut env: JNIEnv<'a>,
+        _args: &'a <V4 as ZygiskRaw<'_>>::ServerSpecializeArgs,
+    ) {
+        activate(&mut env);
+    }
+}
+
+fn init_logger() {
+    android_logger::init_once(
+        Config::default()
+            .with_max_level(log::LevelFilter::Info)
+            .with_tag("SamsungCscZygisk"),
+    );
+}
+
+fn activate(env: &mut JNIEnv<'_>) {
+    floating_feature::apply(env);
+    if hook::activate_csc() {
+        hook::reload_samsung_csc(env);
     }
 }
 
@@ -91,26 +111,12 @@ fn read_jstring(env: &mut JNIEnv<'_>, value: &JString<'_>) -> Option<String> {
     }
 }
 
-fn configure(
-    api: &mut ZygiskApi<'_, V4>,
-    env: &mut JNIEnv<'_>,
-    app_data_dir: &JString<'_>,
-    process: &str,
-) -> bool {
-    let Some(app_data_dir) = read_jstring(env, app_data_dir) else {
-        return false;
-    };
-    let data_dir = Path::new(&app_data_dir);
-    if !data_dir.is_absolute()
-        || data_dir
-            .components()
-            .any(|part| part == Component::ParentDir)
-    {
-        return false;
-    }
-    let Some(package) = data_dir.file_name().and_then(|name| name.to_str()) else {
-        return false;
-    };
+fn configure(api: &mut ZygiskApi<'_, V4>, env: &mut JNIEnv<'_>, target: Target<'_>) -> bool {
+    let Target {
+        package,
+        process,
+        csc_directory,
+    } = target;
     let Some(config) = config_companion::read(api) else {
         return false;
     };
@@ -123,7 +129,7 @@ fn configure(
         app.csc_features.is_some()
     );
     let csc_override = match app.csc_features {
-        Some(features) => match generated_csc::prepare(data_dir, features) {
+        Some(features) => match generated_csc::prepare(csc_directory, features) {
             Ok(override_file) => Some(override_file),
             Err(reason) => {
                 log::warn!("Using factory CSC for {package} ({process}): {reason}");

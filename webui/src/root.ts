@@ -48,6 +48,7 @@ export async function save(old: string, next: string) {
   }
 }
 export async function stop(id: string) {
+  if (id === "android") throw Error("Android 系统框架配置需重启手机生效");
   if (!validPackage(id)) throw Error("无效包名");
   await run("am force-stop --user current " + id);
 }

@@ -30,7 +30,7 @@ impl CscOverride {
 }
 
 pub fn prepare(
-    data_dir: &Path,
+    directory: PathBuf,
     features: BTreeMap<String, String>,
 ) -> Result<CscOverride, String> {
     if !csc::unified_disabled() {
@@ -40,7 +40,7 @@ pub fn prepare(
         return Err("csc_features is empty".into());
     }
     Ok(CscOverride {
-        directory: data_dir.join("files/csc-generated"),
+        directory,
         features,
     })
 }
@@ -172,4 +172,33 @@ fn write_file(directory: &Path, xml: &str) -> Result<(), String> {
         return Err(format!("could not publish generated CSC file: {err}"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires a Samsung device with mdc.unified=false and a readable factory CSC table"]
+    fn publish_to_dedicated_directory_and_preserve_last_good_table() {
+        let root = std::env::temp_dir().join(format!("chc-test-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let directory = root.join("samsung-chc-feature/csc-generated");
+        let publish = |key: &str, value: &str| {
+            prepare(
+                directory.clone(),
+                BTreeMap::from([(key.into(), value.into())]),
+            )?
+            .publish()
+        };
+        let file = directory.join("cscfeature.xml");
+        assert_eq!(publish("CscFeature_Test", "one").unwrap(), directory);
+        publish("CscFeature_Test", "two & three").unwrap();
+        csc::verify_file(&file).unwrap();
+        let good = fs::read_to_string(&file).unwrap();
+        assert!(good.contains("<CscFeature_Test>two &amp; three</CscFeature_Test>"));
+        assert!(publish("invalid", "bad").is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), good);
+        fs::remove_dir_all(root).unwrap();
+    }
 }

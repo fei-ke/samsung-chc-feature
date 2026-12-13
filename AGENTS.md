@@ -66,14 +66,20 @@ spoof:
       BRAND: "example"
 ```
 
-`spoof` 下的键是包名。修改配置后，强制停止并重新打开目标应用即可生效。
+`spoof` 下的键是包名。应用进程不按 UID 筛选，按应用数据目录识别包名，跳过子 Zygote 和无法识别包名的进程。修改后冷启动目标应用生效。
 
 - `enabled` 默认为 `true`。设为 `false` 时，模块跳过该应用的所有进程，保留原有配置。请使用不带引号的布尔值。
-- 开启后，省略 `process` 时匹配该包的所有普通应用进程，也可逐个列出完整进程名。显式空列表 `process: []` 仍会跳过该包。
+- 开启后，省略 `process` 时匹配该包的所有可匹配进程，也可逐个列出完整进程名。显式空列表 `process: []` 仍会跳过该包。
 - 配置 `csc_features` 后，模块基于当前原厂表生成完整的 CSC 文件，三星原生 `SemCscFeature` 加载并解析整张表。
 - `properties` 和 `build` 均为可选映射，可独立使用。前者覆盖经过 `SystemProperties.native_get(String, String)` 的精确键，后者设置 `android.os.Build` 的指定静态字符串字段。
 - `properties`、`build`、`csc_features`、`floating_features` 的键和值都必须是 YAML 字符串。`CHC` 这样的普通文本可以直接写。表示布尔值、数字或空值的文本要加引号，例如 `"true"`、`"123"`、`"0x10"`、`"null"` 或 `"~"`。空字符串写成 `""`，空映射写成 `{}`。升级旧配置时也要检查这些字段，类型错误会导致整份配置加载失败。
 - `mdc.system.path` 由模块在成功生成 CSC 表后覆盖。启用 CSC 时，同一条配置也须保留 `mdc.unified` 和 `mdc.omc.update_version` 的原值。`ro.csc.country_code` 和 `ro.csc.countryiso_code` 可与 CSC 覆盖同时配置。
+
+### 系统进程
+
+系统设置等应用按实际包名配置。保留键 `android` 仅匹配 Zygisk 的 server 回调，进程名为 `system_server`。省略 `process` 或填写 `process: [system_server]`，其余筛选规则与应用一致。支持全部四种覆盖。框架的 CSC 表写入 `/data/system/samsung-chc-feature/csc-generated/cscfeature.xml`，写入失败保留原厂路径。其他同 UID 应用不会继承此配置。
+
+WebUI 可搜索「Android 系统框架」或 `system_server`。修改、禁用或删除框架配置后需重启手机，WebUI 不对框架执行强制停止。错误配置可能导致系统无法启动。真机验证时检查框架与系统设置的进程日志、生成路径及未配置键，确认全局属性不变。
 
 ### 复用应用配置
 

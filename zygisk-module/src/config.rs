@@ -1,4 +1,7 @@
-use std::collections::{BTreeMap, HashMap};
+use std::{
+    collections::{BTreeMap, HashMap},
+    path::{Component, Path, PathBuf},
+};
 
 use serde::Deserialize;
 
@@ -27,6 +30,42 @@ fn default_enabled() -> bool {
 
 pub const MAX_CONFIG: usize = 128 * 1024;
 pub const CSC_PATH: &str = "mdc.system.path";
+
+pub struct Target<'a> {
+    pub package: &'a str,
+    pub process: &'a str,
+    pub csc_directory: PathBuf,
+}
+
+impl<'a> Target<'a> {
+    pub fn app(data_dir: &'a Path, process: &'a str) -> Option<Self> {
+        if !data_dir.is_absolute()
+            || data_dir
+                .components()
+                .any(|part| part == Component::ParentDir)
+        {
+            return None;
+        }
+        let package = data_dir.file_name()?.to_str()?;
+        // The framework configuration belongs exclusively to the server callback.
+        if package == "android" {
+            return None;
+        }
+        Some(Self {
+            package,
+            process,
+            csc_directory: data_dir.join("files/csc-generated"),
+        })
+    }
+
+    pub fn server() -> Self {
+        Self {
+            package: "android",
+            process: "system_server",
+            csc_directory: "/data/system/samsung-chc-feature/csc-generated".into(),
+        }
+    }
+}
 
 impl Config {
     pub fn parse(data: &[u8]) -> serde_yaml::Result<Self> {
@@ -62,7 +101,50 @@ impl Config {
 
 #[cfg(test)]
 mod tests {
-    use super::Config;
+    use super::{Config, Path, Target};
+
+    #[test]
+    fn system_apps_and_framework_are_separate_targets() {
+        let yaml = br#"spoof:
+  android:
+    process: [system_server]
+    properties: {example: server}
+    floating_features: {flag: "true"}
+    build: {MODEL: demo}
+    csc_features: {CscFeature_Test: "1"}
+  com.android.settings:
+    properties: {example: settings}
+"#;
+        let select = |target: &Target<'_>| {
+            Config::parse(yaml)
+                .unwrap()
+                .select(target.package, target.process)
+                .unwrap()
+        };
+        let server = Target::server();
+        let app = select(&server);
+        assert_eq!(app.properties["example"], "server");
+        assert_eq!(app.floating_features["flag"], "true");
+        assert_eq!(app.build["MODEL"], "demo");
+        assert_eq!(app.csc_features.unwrap()["CscFeature_Test"], "1");
+        assert_eq!(
+            server.csc_directory,
+            Path::new("/data/system/samsung-chc-feature/csc-generated")
+        );
+        let path = Path::new("/data/user_de/0/com.android.settings");
+        let settings = Target::app(path, "com.android.settings").unwrap();
+        assert_eq!(select(&settings).properties["example"], "settings");
+        assert_eq!(settings.csc_directory, path.join("files/csc-generated"));
+        assert!(Target::app(Path::new("/data/user/0/android"), "android").is_none());
+        assert!(Target::app(Path::new("/data/../com.android.settings"), "x").is_none());
+        for fields in ["enabled: false", "process: []", "process: [android]"] {
+            let yaml = format!("spoof: {{android: {{{fields}}}}}");
+            assert!(Config::parse(yaml.as_bytes())
+                .unwrap()
+                .select(server.package, server.process)
+                .is_none());
+        }
+    }
 
     #[test]
     fn enabled_gates_process_selection_per_app() {

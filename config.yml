@@ -14,6 +14,12 @@
 #       BRAND: "example"
 
 # properties、build、csc_features、floating_features 的值都是字符串。数字、布尔值和 null 作为文本时要加引号，空字符串写 ""。
+# 系统应用按包名配置，不限 UID。以下配置只作用于 system_server，需重启手机，错误配置可能导致系统无法启动。
+#   android:
+#     process: [system_server]
+#     properties:
+#       example.property: "example value"
+#
 # 复用与合并示例（独立配置，可复制到空文件中使用）
 # chc_properties: &chc
 #   ro.csc.country_code: China
